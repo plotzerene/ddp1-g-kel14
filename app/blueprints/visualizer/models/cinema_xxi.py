@@ -21,6 +21,8 @@ huruf terakhir paling dekat layar. Nomor kursi 1 ada di sisi kiri penonton.
 from __future__ import annotations
 
 import hashlib
+import math
+import random
 import string
 from dataclasses import dataclass
 from functools import cached_property
@@ -38,6 +40,14 @@ from .base_venue import (
 )
 
 CINEMA_WEIGHTS = {"fov": 0.28, "neck": 0.24, "off_axis": 0.14, "obstruction": 0.20, "acoustic": 0.14}
+BASE_CATALOG_FILMS = frozenset({
+    "sore",
+    "jatuh-cinta-seperti-di-film-film",
+    "boboiboy-the-movie",
+    "ejen-ali-the-movie-2",
+    "la-la-land",
+    "avengers-endgame",
+})
 
 
 @dataclass(frozen=True)
@@ -66,9 +76,9 @@ class StudioSpec:
     sold_ratio: float = 0.24
 
 
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 # Target: layar
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 class CinemaScreen(TargetStage):
     """Layar datar di bidang z = 0 yang menghadap penonton (+z)."""
 
@@ -118,9 +128,9 @@ class CurvedCinemaScreen(CinemaScreen):
                              curve_radius=self.radius)
 
 
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 # Kursi
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 class CinemaSeat(SeatNode):
     """Kursi bioskop standar: duduk tegak menghadap layar (-z)."""
 
@@ -198,8 +208,9 @@ class ReclinerSeat(CinemaSeat):
         return self.RECLINE_DEG
 
     def frame_dict(self) -> dict:
+        # Sandaran kaki dilipat rata (retracted) agar tidak menghalangi kepala penonton di depan.
         return {**super().frame_dict(),
-                "footrest": {"raised": True, "length_m": 0.62, "top_y": 0.50}}
+                "footrest": {"raised": False, "length_m": 0.62, "top_y": 0.12}}
 
 
 class MotionSeat(CinemaSeat):
@@ -219,9 +230,9 @@ class MotionSeat(CinemaSeat):
                 "footrest": {"raised": False, "length_m": 0.35, "top_y": 0.18}}
 
 
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 # Studio
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 class CinemaStudio(Venue):
     """Basis semua studio: membangun grid kursi dari `StudioSpec`."""
 
@@ -230,6 +241,8 @@ class CinemaStudio(Venue):
     tagline_text: ClassVar[str]
     seat_class: ClassVar[type[CinemaSeat]] = CinemaSeat
     PHOTOS: ClassVar[tuple[tuple[str, str], ...]] = ()
+    #: Menatap layar lebar dari kursi: FOV vertikal 68° (rentang realistis 65–70°), bukan 55° bawaan.
+    LENS_BASE_FOV_DEG: ClassVar[float | None] = 68.0
 
     def __init__(self) -> None:
         spec = self.SPEC
@@ -240,9 +253,10 @@ class CinemaStudio(Venue):
         self._screen = self._create_screen()
         self._grid = self._build_seats()
         self._seats = {seat.seat_id: seat for row in self._grid for seat in row}
+        self._film_statuses: dict[str, dict[str, SeatStatus]] = {}
         self._obstruction = SeatedRowObstruction()
 
-    # --- hook yang boleh di-override subclass --------------------------------
+    # === hook yang boleh di-override subclass ================================
     def gap_after(self, number: int) -> float:
         """Celah tambahan (m) setelah kursi bernomor `number` — lorong, meja, dsb."""
         return self.SPEC.aisle_width_m if number in self.SPEC.aisle_after else 0.0
@@ -266,7 +280,7 @@ class CinemaStudio(Venue):
     def furniture(self) -> list[dict]:
         return []
 
-    # --- pembangunan grid ----------------------------------------------------
+    # === pembangunan grid ====================================================
     def _column_offsets(self) -> list[float]:
         """Posisi x tiap nomor kursi, simetris terhadap sumbu tengah layar."""
         spec, cursor, centers = self.SPEC, 0.0, []
@@ -309,7 +323,7 @@ class CinemaStudio(Venue):
         self._after_build(grid)
         return grid
 
-    # --- kontrak Venue -------------------------------------------------------
+    # === kontrak Venue =======================================================
     def targets(self) -> list[TargetStage]:
         return [self._screen]
 
@@ -332,9 +346,46 @@ class CinemaStudio(Venue):
 
     def default_selector(self) -> dict:
         """Kursi tersedia terdekat ke tengah baris pada ±60% kedalaman studio."""
+        return self.default_selector_for_film(None)
+
+    def _film_status_map(self, film_id: str | None) -> dict[str, SeatStatus] | None:
+        if not film_id or film_id in BASE_CATALOG_FILMS:
+            return None
+        cached = self._film_statuses.get(film_id)
+        if cached is not None:
+            return cached
+        rng = random.Random(f"titiket-seatmap:{self.venue_id}:{film_id}")
+        rows_count = max(1, self.SPEC.rows - 1)
+        status_map: dict[str, SeatStatus] = {}
+        for row in self._grid:
+            avail_count = 0
+            for seat in row:
+                popularity = 0.4 + 1.2 * seat.row_index / rows_count
+                threshold = min(0.75, max(0.10, self.SPEC.sold_ratio * popularity))
+                st = SeatStatus.SOLD if rng.random() < threshold else SeatStatus.AVAILABLE
+                status_map[seat.seat_id] = st
+                if st is SeatStatus.AVAILABLE:
+                    avail_count += 1
+            if avail_count == 0 and row:
+                pick = row[len(row) // 2]
+                status_map[pick.seat_id] = SeatStatus.AVAILABLE
+        self._film_statuses[film_id] = status_map
+        return status_map
+
+    def seat_status_for(self, seat: SeatNode, film_id: str | None = None) -> SeatStatus:
+        status_map = self._film_status_map(film_id)
+        if status_map is None:
+            return seat.status
+        return status_map.get(seat.seat_id, seat.status)
+
+    def default_selector_for_film(self, film_id: str | None = None) -> dict:
+        """Kursi tersedia terdekat ke tengah baris pada ±60% kedalaman studio untuk film tertentu."""
         row = self._grid[round((self.SPEC.rows - 1) * 0.6)]
         middle = (len(row) - 1) / 2.0
-        available = [seat for seat in row if seat.is_available] or row
+        available = [
+            seat for seat in row
+            if self.seat_status_for(seat, film_id) is SeatStatus.AVAILABLE
+        ] or row
         best = min(available, key=lambda seat: abs((seat.number - 1) - middle))
         return {"seat_id": best.seat_id}
 
@@ -382,6 +433,7 @@ class CinemaStudio(Venue):
         return ScoringProfile(
             kind="cinema", weights=CINEMA_WEIGHTS, ideal_h_fov_deg=spec.ideal_h_fov_deg,
             fov_sigma_low=spec.fov_sigma[0], fov_sigma_high=spec.fov_sigma[1],
+            ideal_depth_m=(spec.screen_width_m / 2.0) / math.tan(math.radians(spec.ideal_h_fov_deg / 2.0)),
             standard_label=spec.standard_label, comfort_spl_db=(78.0, 88.0),
         )
 
@@ -408,6 +460,7 @@ class CinemaStudio(Venue):
                 "rows": spec.rows, "seats_per_row": spec.seats_per_row,
                 "seat_pitch": spec.seat_pitch_m, "row_depth": spec.row_depth_m,
                 "row_rise": spec.row_rise_m, "first_row_distance": spec.first_row_distance_m,
+                "aisle_after": list(spec.aisle_after), "aisle_width": spec.aisle_width_m,
                 "standard_label": spec.standard_label, "ideal_h_fov_deg": spec.ideal_h_fov_deg,
             },
             "screen": self._screen.surface.to_dict(),
@@ -431,12 +484,27 @@ class CinemaStudio(Venue):
     def layout(self) -> dict:
         return self._layout
 
+    def layout_for_film(self, film_id: str | None = None, price_override: int | None = None) -> dict:
+        base = self.layout()
+        status_map = self._film_status_map(film_id)
+        if status_map is None and (price_override is None or price_override == base.get("price")):
+            return base
+        copy = dict(base)
+        if price_override is not None:
+            copy["price"] = price_override
+        if status_map is not None:
+            copy["seats"] = [
+                {**s, "status": status_map.get(s["id"], SeatStatus(s["status"])).value}
+                for s in base["seats"]
+            ]
+        return copy
 
-# --------------------------------------------------------------------------- #
+
+# =========================================================================== #
 # Empat studio konkret
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 class RegularStudio(CinemaStudio):
-    display_name = "Regular / Deluxe"
+    display_name = "Regular 2D"
     tagline_text = "13 baris × 18 kursi, layar lebar 14 × 6 m (2.39:1)"
     SPEC = StudioSpec(
         studio_type="regular", rows=13, seats_per_row=18, seat_pitch_m=0.56,
@@ -451,18 +519,19 @@ class RegularStudio(CinemaStudio):
     )
 
     def interior_theme(self) -> dict:
-        return {"wall": "#3a0d12", "wall_accent": "#5a141b", "ceiling": "#0c0a0d", "carpet": "#231419",
-                "seat": "#c0202a", "seat_dark": "#7d1118", "armrest": "#141416",
+        # Palet bioskop modern: panel akustik arang, pilar kayu walnut gelap, plafon hitam, karpet abu-abu gelap.
+        return {"wall": "#161B26", "wall_accent": "#0D111A", "ceiling": "#08090C", "carpet": "#0E1118",
+                "seat": "#6B1124", "seat_dark": "#430a16", "armrest": "#18181B",
                 "step_light": "#ffb347", "sconce": "#ff9d5c"}
 
 
 class PremiereStudio(CinemaStudio):
     display_name = "The Premiere"
-    tagline_text = "5 baris × 4 pasang recliner kulit, legroom 1.8 m"
+    tagline_text = "5 baris × 4 pasang recliner kulit, legroom 1.9 m"
     seat_class = ReclinerSeat
     SPEC = StudioSpec(
         studio_type="premiere", rows=5, seats_per_row=8, seat_pitch_m=0.92,
-        row_depth_m=1.80, row_rise_m=0.45, first_row_distance_m=6.0,
+        row_depth_m=1.90, row_rise_m=0.45, first_row_distance_m=6.0,
         screen_width_m=10.0, screen_height_m=4.2, screen_bottom_m=1.5,
         aisle_after=(4,), aisle_width_m=1.3, price_key="premiere",
         ideal_h_fov_deg=45.0, fov_sigma=(12.0, 20.0), standard_label="THX ≥ 36° (ideal ±45°)",
@@ -497,7 +566,7 @@ class PremiereStudio(CinemaStudio):
         return tables
 
     def interior_theme(self) -> dict:
-        return {"wall": "#3b1d14", "wall_accent": "#6b3a22", "ceiling": "#0d0a09", "carpet": "#2a1a12",
+        return {"wall": "#1C1614", "wall_accent": "#29211D", "ceiling": "#08090C", "carpet": "#0E1118",
                 "seat": "#5e1f1c", "seat_dark": "#3a1210", "headrest": "#c8aa7a", "armrest": "#2a100e",
                 "step_light": "#ffc46b", "sconce": "#ffb760", "table": "#20120c", "lamp": "#ffcf8a"}
 
@@ -506,7 +575,7 @@ class PremiereStudio(CinemaStudio):
 
 
 class IMAXStudio(CinemaStudio):
-    display_name = "IMAX"
+    display_name = "IMAX Laser"
     tagline_text = "14 baris × 22 kursi di tribun curam, layar lengkung 22 × 12 m"
     SCREEN_RADIUS_M: ClassVar[float] = 30.0
     SPEC = StudioSpec(
@@ -528,8 +597,8 @@ class IMAXStudio(CinemaStudio):
                                   spec.screen_bottom_m, self.SCREEN_RADIUS_M)
 
     def interior_theme(self) -> dict:
-        return {"wall": "#0b1022", "wall_accent": "#16224a", "ceiling": "#06070d", "carpet": "#2a1c14",
-                "seat": "#c8202c", "seat_dark": "#84131b", "armrest": "#101014",
+        return {"wall": "#111622", "wall_accent": "#0D111A", "ceiling": "#08090C", "carpet": "#0E1118",
+                "seat": "#6B1124", "seat_dark": "#430a16", "armrest": "#18181B",
                 "step_light": "#4d8dff", "sconce": "#3d7bff"}
 
     def special_features(self) -> dict:
@@ -537,7 +606,7 @@ class IMAXStudio(CinemaStudio):
 
 
 class FourDXStudio(CinemaStudio):
-    display_name = "4DX"
+    display_name = "4DX Motion"
     tagline_text = "8 baris × 16 kursi gerak hidrolik dalam blok 4-kursi"
     seat_class = MotionSeat
     BLOCK_SIZE: ClassVar[int] = 4
@@ -571,9 +640,9 @@ class FourDXStudio(CinemaStudio):
                     seat.motion_pivot = pivot      # type: ignore[attr-defined]
 
     def interior_theme(self) -> dict:
-        return {"wall": "#111116", "wall_accent": "#1d1d26", "ceiling": "#050507", "carpet": "#15151a",
-                "seat": "#1c1c22", "seat_dark": "#0e0e12", "seat_piping": "#d0202a", "armrest": "#0b0b0e",
-                "step_light": "#ff3b4a", "sconce": "#d0202a", "base": "#2a2a33"}
+        return {"wall": "#161B26", "wall_accent": "#0D111A", "ceiling": "#08090C", "carpet": "#0E1118",
+                "seat": "#2b2d31", "seat_dark": "#16171a", "seat_piping": "#4a4d54", "armrest": "#111214",
+                "step_light": "#ffd9a0", "sconce": "#ffd9a0", "base": "#3a3c42"}
 
     def special_features(self) -> dict:
         pivots = {}

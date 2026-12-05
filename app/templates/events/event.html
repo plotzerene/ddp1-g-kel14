@@ -1,85 +1,184 @@
 {% extends "base.html" %}
-{% set step = "landing" %}
-{% block title %}{{ event.title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/detail.css') }}">{% endblock %}
+{% set step = "detail" %}
+{% set stepper_active = "landing" %}
+{% set theme_color = "#FFFFFF" %}
+{% block title %}{{ event.title }} · {{ info.location }}{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/detail.css') }}">
+{% endblock %}
 
 {% block content %}
-<article class="detail">
-  <div class="detail__hero">
-    <div class="detail__poster">
-      {% if poster_url %}
-      <img src="{{ poster_url }}" alt="Poster {{ event.title }}" width="320" height="480">
-      {% else %}
-      <div class="detail__poster-fallback" aria-hidden="true">{{ event.title }}</div>
-      {% endif %}
-    </div>
+<main class="detail" id="main-content">
+  <nav class="detail__crumb" aria-label="Breadcrumb">
+    <a href="{{ url_for('landing.index') }}">Beranda</a>
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{{ event.title }}</span>
+  </nav>
 
-    <div class="detail__info">
-      <p class="detail__eyebrow">Konser</p>
-      <h1>{{ event.title }}</h1>
-      <p class="detail__genres">{{ event.meta }}</p>
-      <p class="detail__tagline">Harga tiket mulai {{ venue.price_from | rupiah }}</p>
-      <div class="detail__actions">
-        <a class="detail__cta" href="{{ buy_url }}">Pilih Kursi</a>
+  {# Banner Stadion SUGBK (Frame 04A/B) #}
+  <section class="concert-hero-banner" aria-label="Info Utama Konser">
+    <div class="concert-hero-banner__bg" aria-hidden="true"></div>
+    <div class="concert-hero-banner__content">
+      <div class="concert-hero-banner__poster">
+        {% if poster_url %}
+        <img src="{{ poster_url }}" alt="Poster {{ event.title }}" width="220" height="310">
+        {% else %}
+        <div class="detail__poster detail__poster--empty" aria-hidden="true">{{ event.title[:1] }}</div>
+        {% endif %}
+      </div>
+
+      <div class="concert-hero-banner__info">
+        <span class="venue-chip-pill">STADION UTAMA GELORA BUNG KARNO</span>
+        <h1 class="concert-hero-banner__title">Coldplay — Music of the Spheres</h1>
+        <p class="concert-hero-banner__schedule">{{ info.schedule }}</p>
+        <p class="concert-hero-banner__promoter">{{ info.promoter }} &middot; Hemat 15% dengan SSO UI</p>
       </div>
     </div>
-  </div>
+  </section>
 
+  {# 2 Tab Navigasi Saja: Ringkasan & Syarat & Ketentuan #}
   <nav class="detail__tabs" aria-label="Menu konser">
-    {% for item in tabs %}
-    <a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+    {% for t in tabs %}
+    <a class="detail__tab{% if t.active %} is-active{% endif %}" href="{{ t.href }}" {% if t.active %}aria-current="page"{% endif %}>{{ t.label }}</a>
     {% endfor %}
   </nav>
 
-  {% if tab == "overview" %}
-  <section class="detail__section" aria-labelledby="ringkasan">
-    <h2 id="ringkasan">Ringkasan</h2>
-    <dl class="detail__specs">
-      <div>
-        <dt>Tanggal &amp; Waktu</dt>
-        <dd>{{ info.schedule }}</dd>
-      </div>
-      <div>
-        <dt>Lokasi</dt>
-        <dd>{{ info.location }}</dd>
-      </div>
-      <div>
-        <dt>Promotor</dt>
-        <dd>{{ info.promoter }}</dd>
-      </div>
-    </dl>
-    <p>{{ venue.tagline }}</p>
-    <p>{{ venue.name }}. Pilih posisi dan lihat sudut pandang dari tribun atau lapangan lewat visualizer 3D sebelum membeli.</p>
-  </section>
-  {% elif tab == "tickets" %}
-  <section class="detail__section" aria-labelledby="kategori">
-    <h2 id="kategori">Kategori Tiket</h2>
-    <ul class="detail__list">
-      {% for category in categories %}
-      <li>
-        <span>{{ category.label }}</span>
-        <span class="detail__muted">{{ "Berdiri" if category.standing else "Duduk" }}</span>
-      </li>
-      {% endfor %}
-    </ul>
-    <p class="detail__muted">Harga per kategori dapat dilihat di visualizer sebelum checkout.</p>
-    <div class="detail__actions">
-      <a class="detail__cta" href="{{ buy_url }}">Pilih Kursi</a>
+  <div class="concert-layout">
+    <div class="concert-main">
+      {% if tab == 'overview' %}
+      <section class="detail__panel tour-globe-panel" aria-labelledby="tour-route-title">
+        <div class="tour-globe-panel__head">
+          <div>
+            <h2 class="detail__section-title" id="tour-route-title">Rute World Tour menuju Jakarta</h2>
+            <p class="detail__synopsis">Tokyo &rarr; Kaohsiung &rarr; Jakarta (SUGBK) &rarr; Singapore</p>
+          </div>
+        </div>
+
+        <div class="tour-globe-grid" data-cobe-globe="concert" data-globe-size="340">
+          <div class="tour-globe-canvas-card">
+            <div class="tour-globe-nav-overlay">
+              <button type="button" class="tour-nav-btn liquid-glass-pill" data-globe-prev aria-label="Rute sebelumnya">&lsaquo;</button>
+              <span class="tour-globe-counter" data-globe-counter>Tur 3 dari 4</span>
+              <button type="button" class="tour-nav-btn liquid-glass-pill" data-globe-next aria-label="Rute berikutnya">&rsaquo;</button>
+            </div>
+            <div class="cobe-canvas-wrap">
+              <canvas id="concert-cobe-globe" data-cobe-canvas data-display-size="340" width="680" height="680"></canvas>
+            </div>
+          </div>
+
+          <div class="tour-route-list">
+            <h3>Jadwal Negara &amp; Kota Tur</h3>
+            <ul class="tour-stop-items">
+              {% for stop in tour_stops %}
+              <li>
+                <button type="button" class="tour-stop-item{% if stop.state == 'active' %} is-active{% endif %}" data-globe-stop="{{ stop.index }}" data-stop-state="{{ stop.state }}">
+                  <span class="tour-stop-item__meta">
+                    <strong class="tour-stop-item__city">{{ stop.city }}{% if stop.country %}, {{ stop.country }}{% endif %}</strong>
+                    {% if stop.venue or stop.date %}
+                    <span class="tour-stop-item__sub">
+                      {% if stop.venue %}<span>{{ stop.venue }}</span>{% endif %}
+                      {% if stop.venue and stop.date %}<span aria-hidden="true">&middot;</span>{% endif %}
+                      {% if stop.date %}<span class="num">{{ stop.date }}</span>{% endif %}
+                    </span>
+                    {% endif %}
+                  </span>
+                  <span class="tour-stop-item__status tour-stop-item__status--{{ stop.state }}">{{ stop.status | default('Mendatang') }}</span>
+                </button>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="detail__panel" aria-labelledby="fun-facts-title">
+        <h2 class="detail__section-title" id="fun-facts-title">Fun Facts &amp; Konsep Tur</h2>
+        <div class="fun-facts-grid">
+          {% for fact in fun_facts %}
+          <article class="fun-fact-card">
+            <strong class="fun-fact-card__title">{{ fact.title }}</strong>
+            <p class="fun-fact-card__detail">{{ fact.detail }}</p>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="detail__panel" aria-labelledby="overview-title">
+        <h2 class="detail__section-title" id="overview-title">Ringkasan Pertunjukan &amp; Tata Panggung</h2>
+        <p class="detail__synopsis">
+          Konser tur dunia Coldplay di Stadion Utama Gelora Bung Karno menghadirkan tiga titik panggung interaktif serta pengalaman visual LED Xyloband di seluruh tribun dan lapangan.
+        </p>
+
+        <div class="stage-zone-grid">
+          {% for zone in stage_zones | default([]) %}
+          <article class="stage-zone-card">
+            <strong class="stage-zone-card__title">{{ zone.name }}</strong>
+            <p class="stage-zone-card__desc">{{ zone.detail }}</p>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+
+      {% elif tab == 'terms' %}
+      <section class="detail__panel" aria-labelledby="terms-title">
+        <h2 class="detail__section-title" id="terms-title">Syarat dan Ketentuan Resmi Promotor</h2>
+
+        <ol class="rules-list">
+          {% for r in rules | default([]) %}
+          <li class="rule-card">
+            <span class="rule-card__num">{{ r.no }}</span>
+            <div class="rule-card__body">
+              <strong class="rule-card__title">{{ r.title }}</strong>
+              <p>{{ r.body }}</p>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endif %}
     </div>
-  </section>
-  {% else %}
-  <section class="detail__section" aria-labelledby="syarat">
-    <h2 id="syarat">Syarat dan Ketentuan</h2>
-    <ol class="detail__list detail__list-ordered">
-      <li><strong>Kuota Pembelian &amp; Identitas:</strong> 1 (satu) akun &amp; NIK/paspor hanya dapat membeli maksimal 4 (empat) tiket dalam satu transaksi.</li>
-      <li><strong>Aturan Usia:</strong> Anak di bawah usia 14 tahun wajib didampingi orang tua atau wali dewasa (minimal 18 tahun). Area Standing tidak disarankan untuk balita.</li>
-      <li><strong>Penukaran Wristband:</strong> E-Tiket QR wajib ditukarkan menjadi gelang resmi di Booth GBK pada H-1 atau Hari-H dengan menunjukkan KTP/SIM/Paspor asli.</li>
-      <li><strong>Kebijakan Refund &amp; Penjualan Kembali:</strong> Seluruh tiket bersifat final (non-refundable) serta tidak dapat dibatalkan atau dipindahtangankan, kecuali konser dibatalkan promotor.</li>
-      <li><strong>Barang Terlarang:</strong> Dilarang membawa kamera profesional DSLR, tongkat swafoto, laser pointer, makanan/minuman luar, atau tas berukuran melebihi ukuran A4.</li>
-      <li><strong>Keamanan &amp; Kenyamanan:</strong> Promotor berhak menolak masuk atau mengeluarkan pengunjung yang melanggar tata tertib keamanan area Stadion GBK.</li>
-      <li><strong>Perubahan Jadwal:</strong> Jadwal Open Gate atau akses gate kategori dapat diperbarui secara berkala melalui email terdaftar pemegang E-Tiket.</li>
-    </ol>
-  </section>
-  {% endif %}
-</article>
+
+    <aside class="concert-sidebar" id="harga-tiket">
+      <div class="sidebar-card ticket-price-sidebar">
+        <span class="sidebar-card__eyebrow">Daftar Harga Tiket Resmi</span>
+        <h2 class="sidebar-card__title">Harga Tiket CAT 1–8 &amp; Festival</h2>
+        <ul class="sidebar-price-list">
+          {% for c in categories %}
+          <li>
+            <a class="sidebar-price-row" href="{{ c.select_url or buy_url }}">
+              <span class="sidebar-price-row__left">
+                {% if c.color %}<span class="cat-swatch" style="background: {{ c.color }};" aria-hidden="true"></span>{% endif %}
+                <strong>{{ c.label }}</strong>
+              </span>
+              <span class="sidebar-price-row__val num">{{ c.price | rupiah }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+        <a class="detail__cta sidebar-card__cta liquid-glass-btn-primary" id="concert-cta" href="{{ buy_url }}" data-default-label="Pilih Kategori &amp; POV 3D">Pilih Kategori &amp; POV 3D</a>
+      </div>
+    </aside>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/cobe_globe.js') }}"></script>
+<script>
+/* CTA harga tiket mengikuti kota yang dipilih di rute tur: hanya Jakarta (SUGBK) yang bisa dibeli. */
+(function () {
+  var cta = document.getElementById('concert-cta');
+  if (!cta) return;
+  var LABELS = { done: 'Konser Telah Berakhir', upcoming: 'Penjualan Tiket Belum Dibuka' };
+  document.addEventListener('tour-stop-change', function (event) {
+    var stop = document.querySelector('[data-globe-stop="' + event.detail.index + '"]');
+    var state = (stop && stop.getAttribute('data-stop-state')) || 'active';
+    var closed = state !== 'active';
+    cta.textContent = closed ? LABELS[state] : cta.getAttribute('data-default-label');
+    cta.setAttribute('aria-disabled', String(closed));
+    cta.tabIndex = closed ? -1 : 0;
+  });
+})();
+</script>
 {% endblock %}

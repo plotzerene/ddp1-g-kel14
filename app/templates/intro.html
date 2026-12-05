@@ -1,44 +1,116 @@
 {% extends "base.html" %}
+{% set theme_color = "#08090C" %}
 {% block title %}Selamat datang{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/intro.css') }}">{% endblock %}
-{% block header_center %}{% endblock %}
+{% block header %}{% endblock %}
 {% block footer %}{% endblock %}
 
 {% block content %}
-{% set silhouette_url = asset_url("person_silhouette_clean.png") %}
+{% set silhouette_url = asset_url("person_silhouette_clean.png") or url_for('static', filename='reference_assets/person_silhouette_clean.png') %}
+{% set cinema_bg_url = asset_url("images/bioskopbg.jpg") or url_for('static', filename='reference_assets/images/bioskopbg.jpg') %}
+{% set makara_url = asset_url("makara_ui.png") %}
 <section class="intro" aria-labelledby="intro-title">
-  <div class="intro__stage" id="intro-stage">
-    {# Lapis 1: frame pintu bioskop #}
-    <div class="intro__layer" data-depth="18">
-      <div class="intro__inner intro__door" aria-hidden="true"></div>
-    </div>
-    {# Lapis 2: siluet penonton dari reference_assets #}
-    <div class="intro__layer" data-depth="34">
-      <div class="intro__inner intro__audience" aria-hidden="true">
-        {% if silhouette_url %}<img src="{{ silhouette_url }}" alt="" width="900" height="600">{% endif %}
+  <div class="intro__brand-bar">
+    <a href="{{ url_for('landing.index') }}" class="brand-logo" data-home-transition aria-label="titiket.com Beranda">
+      <span class="brand-logo__name">titiket</span>
+      <span class="brand-logo__dot" aria-hidden="true"></span>
+      <span class="brand-logo__tld">com</span>
+    </a>
+  </div>
+
+  <div class="intro__stage parallax-intro" id="intro-stage" data-parallax-stage data-max-offset="36">
+    {# Lapis 1 (Belakang, depth 0.35): auditorium bioskop gelap dengan kursi merah & cahaya ambient ungu/biru #}
+    <div class="parallax-intro__layer parallax-intro__layer--back" data-parallax-layer data-depth="0.35" data-scale="1.08" aria-hidden="true">
+      <div class="intro__inner intro__layer-inner intro__screen-bg">
+        <img class="parallax-intro__bg" src="{{ cinema_bg_url }}" alt="" width="1600" height="900">
+        <div class="parallax-intro__ambient"></div>
       </div>
     </div>
-    {# Lapis 3: teks masif #}
-    <div class="intro__layer" data-depth="-14">
-      <div class="intro__inner intro__title-wrap">
-        <h1 class="intro__title" id="intro-title">FEEL THE MOMENTS</h1>
+
+    {# Lapis 2 (Tengah, depth 0.70): tipografi utama #}
+    <div class="parallax-intro__layer parallax-intro__layer--mid" data-parallax-layer data-depth="0.70" data-scale="1.0">
+      <div class="intro__inner intro__layer-inner parallax-intro__mid-inner">
+        <div class="parallax-intro__copy">
+          <h1 class="parallax-intro__title" id="intro-title">FEEL THE MOMENTS BEYOND</h1>
+          <p class="parallax-intro__subtitle">Rasakan sudut pandang kursi bioskop &amp; panggung konser secara 3D sebelum membeli tiket.</p>
+        </div>
+      </div>
+    </div>
+
+    {# Lapis 3 (Depan, depth 1.25): siluet penonton di bagian bawah tengah #}
+    <div class="parallax-intro__layer parallax-intro__layer--front" data-parallax-layer data-depth="1.25" data-scale="1.04" aria-hidden="true">
+      <div class="intro__inner intro__layer-inner parallax-intro__front-inner">
+        <img class="parallax-intro__silhouette" src="{{ silhouette_url }}" alt="" width="617" height="485">
       </div>
     </div>
   </div>
 
-  <div class="intro__cta">
-    <button type="button" class="intro__start" id="intro-start" aria-controls="intro-gate" aria-expanded="false">Mulai Eksplorasi</button>
+  <div class="intro__cta" id="intro-cta">
+    <button type="button" class="intro__start parallax-intro__cta liquid-glass-pill liquid-glass-btn-primary"
+            id="intro-start" aria-controls="intro-gate" aria-expanded="false">
+      <span>Mulai Eksplorasi</span>
+      <svg class="icon parallax-intro__chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+    </button>
+    <p class="intro__scroll-cue">Gulir atau klik untuk masuk</p>
   </div>
 
-  <div class="intro__gate" id="intro-gate" role="group" aria-label="Pilihan masuk" hidden>
-    <p class="intro__gate-title">Masuk untuk pengalaman terbaik</p>
-    <div class="intro__gate-actions">
-      <button type="button" class="intro__option" data-auth-open="login">Masuk Akun</button>
-      <button type="button" class="intro__option" data-auth-open="register">Buat Akun</button>
-      <a class="intro__option intro__option-guest" href="{{ url_for('landing.index') }}">Lanjut sebagai Tamu</a>
+  <div class="intro__gate" id="intro-gate" role="dialog" aria-labelledby="intro-gate-heading" hidden>
+    <div class="intro__gate-card">
+      <div class="intro__gate-brand">
+        <a href="{{ url_for('landing.index') }}" class="brand-logo" aria-label="titiket.com">
+          <span class="brand-logo__name">titiket</span>
+          <span class="brand-logo__dot" aria-hidden="true"></span>
+          <span class="brand-logo__tld">com</span>
+        </a>
+      </div>
+      <div class="intro__gate-header">
+        <h2 id="intro-gate-heading">Mulai Pengalaman Menontonmu</h2>
+        <p class="intro__gate-title">Pilih metode autentikasi untuk melanjutkan:</p>
+      </div>
+
+      <p class="intro__gate-feedback" id="intro-gate-feedback" role="status" hidden></p>
+
+      <div class="intro__gate-actions">
+        <a class="intro__option intro__option-sso" href="{{ sso_ui_login_url }}" rel="noopener">
+          <span class="intro__option-left">
+            {% if makara_url %}<img src="{{ makara_url }}" alt="" width="20" height="20">{% else %}<svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg>{% endif %}
+            <span>Masuk dengan SSO UI</span>
+          </span>
+          <span class="intro__sso-badge">Diskon 15%</span>
+        </a>
+
+        <button type="button" class="intro__option intro__option-secondary" data-oauth-provider="Google">
+          <svg class="intro__oauth-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.89c2.28-2.1 3.53-5.19 3.53-8.88z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.89-3.01c-1.08.72-2.45 1.16-4.04 1.16-3.11 0-5.75-2.1-6.69-4.93H1.3v3.1A12 12 0 0 0 12 24z"/>
+            <path fill="#FBBC05" d="M5.31 14.31A7.2 7.2 0 0 1 4.94 12c0-.8.14-1.58.37-2.31V6.59H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.41l4.01-3.1z"/>
+            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.59l4.01 3.1c.94-2.83 3.58-4.93 6.69-4.93z"/>
+          </svg>
+          <span>Masuk dengan Google</span>
+        </button>
+
+        <button type="button" class="intro__option intro__option-secondary" data-auth-open="login">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-mail"/></svg>
+          <span>Masuk dengan Email</span>
+        </button>
+      </div>
+
+      <p class="intro__gate-register">
+        Belum punya akun?
+        <button type="button" class="intro__register-link" data-auth-open="register">Daftar Akun Baru</button>
+      </p>
+
+      <div class="intro__gate-divider" aria-hidden="true">
+        <span></span><span>atau</span><span></span>
+      </div>
+
+      <a class="intro__option-guest" href="{{ url_for('landing.index') }}" data-home-transition>Lanjut Jelajah sebagai Tamu &rarr;</a>
     </div>
   </div>
 </section>
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static', filename='js/intro.js') }}" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/parallax.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/intro.js') }}" defer></script>
+{% endblock %}

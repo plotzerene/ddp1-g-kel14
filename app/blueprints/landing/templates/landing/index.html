@@ -1,201 +1,408 @@
-{#
-  landing/index.html — FOLDER TEAMMATE 1.
-  Tata letak titiket.com, tema terang bersih (#F8FAFC - #F1F5F9).
-  Data: `events` dari shared_state.EVENTS, `studios` dari landing/routes.py.
-  Interaksi (carousel, filter, modal trailer): static/js/landing.js.
-#}
+{# landing/index.html: Rekonstruksi 1:1 Master Design (Hero + Cobe 3D Globe, Banner SSO UI, Top Promo 9-Dots, Lagi Tayang, Coming Soon, Official Merch). #}
 {% extends "base.html" %}
 {% set step = "landing" %}
 {% set theme_color = "#FFFFFF" %}
-{% block title %}Beli tiket bioskop & konser{% endblock %}
+{% block title %}Beli tiket bioskop &amp; konser{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}">
 {% endblock %}
 
-{% block header_center %}
-<div class="nav-tools">
-  <label class="nav-location">
-    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-pin"/></svg>
-    <span class="visually-hidden">Lokasi</span>
-    {# ponytail: pilihan lokasi belum memfilter jadwal; sambungkan saat ada data bioskop per kota. #}
-    <select aria-label="Lokasi">
-      <option>JABODETABEK</option>
-      <option>BANDUNG</option>
-      <option>SURABAYA</option>
-      <option>YOGYAKARTA</option>
-    </select>
-  </label>
-  <label class="nav-search">
-    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-    <input type="search" id="catalog-search" placeholder="Cari film, bioskop, atau konser..."
-           aria-label="Cari film, bioskop, atau konser" autocomplete="off">
-  </label>
-</div>
-{% endblock %}
-
-{% block header_actions %}
-{% include "_theme_toggle.html" %}
-<button type="button" class="btn auth-entry" data-auth-open="login">Masuk</button>
-<button type="button" class="btn auth-entry" data-auth-open="register">Daftar</button>
-<a class="nav-link" href="{{ url_for('checkout.index') }}">
-  <svg class="icon" aria-hidden="true"><use href="#i-ticket"/></svg>
-  <span>Pesanan Saya</span>
-  <span class="badge-count num" {% if not cart_count %}hidden{% endif %}>{{ cart_count }}</span>
-</a>
-<a class="nav-link" href="#promo">
-  <svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg>
-  <span>Promo</span>
-</a>
-<span class="nav-avatar" role="img" aria-label="Profil pengguna">
-  <svg class="icon icon--lg" aria-hidden="true"><use href="#i-user"/></svg>
-</span>
-{% endblock %}
-
 {% block content %}
-{% set categories = [
-  ("bioskop", "Bioskop", "ticket"),
-  ("konser", "Konser", "music"),
-  ("film", "Film", "film"),
-  ("mfood", "m.food", "food"),
-  ("sewa", "Sewa Tempat", "seat"),
-] %}
+{% set makara_url = asset_url("makara_ui.png") %}
 
-<section class="hero" aria-labelledby="hero-title">
-  <div class="container hero__inner">
-    <h1 id="hero-title">Feel the moments beyond</h1>
-    <a class="pill pill--solid hero__cta" href="{{ url_for('intro.index') }}">Masuk Pengalaman Sinematik Imersif &rarr;</a>
-    <div class="category-pills" role="group" aria-label="Kategori">
-      {% for key, label, icon_name in categories %}
-      <button class="category-pill" type="button" data-filter="{{ key }}"
-              aria-pressed="false">
-        <span class="category-pill__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="#i-{{ icon_name }}"/></svg></span>
-        {{ label }}
-      </button>
-      {% endfor %}
-    </div>
-  </div>
-</section>
+<div class="landing-shell">
+  <div id="catalog-section" class="catalog-landing-anchor">
+  {# 1. HERO SECTION (50:50 Split — Headline + Search Kiri, Cobe 3D Globe 520x520 Kanan) #}
+  <section class="hero-stage" aria-labelledby="hero-title">
+    <div class="container hero-stage__split">
+      <div class="hero-left">
+        <span class="hero-eyebrow">
+          <span class="hero-eyebrow__dot" aria-hidden="true"></span>
+          <span>TIKET FILM &amp; KONSER &middot; POV 3D</span>
+        </span>
+        <h1 id="hero-title">Lihat panggung dan layarnya dulu, baru pilih kursimu.</h1>
 
-<div class="container landing">
+        <div class="hero-controls-row">
+          <label class="hero-location-box" for="hero-city-selector">
+            <span class="hero-location-box__lbl">LOKASI AKTIF</span>
+            <span class="hero-location-box__inner">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-pin"/></svg>
+              <select id="hero-city-selector" aria-label="Pilih wilayah aktif">
+                <option value="JABODETABEK">JABODETABEK</option>
+                <option value="BANDUNG">BANDUNG</option>
+                <option value="SURABAYA">SURABAYA</option>
+                <option value="YOGYAKARTA">YOGYAKARTA</option>
+                <option value="BALI">BALI</option>
+                <option value="MEDAN">MEDAN</option>
+              </select>
+            </span>
+          </label>
 
-  {# ---------- Carousel promo: bergeser otomatis tiap 4 detik ---------- #}
-  <section class="promo" id="promo" aria-roledescription="carousel" aria-label="Promo">
-    <button class="promo__arrow promo__arrow--prev" type="button" id="promo-prev" aria-label="Promo sebelumnya">
-      <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
-    </button>
-    <ul class="promo__track" id="promo-track">
-      {% for event in events %}
-      {% set poster = asset_url(event.poster) %}
-      {% set concert = event.kind == "concert" %}
-      <li class="promo__slide">
-        <a class="promo-card" href="{{ url_for('visualizer.index', type='concert', event=event.event_id) if concert
-                                       else url_for('visualizer.index', type='cinema', film=event.event_id) }}">
-          {% if poster %}<img src="{{ poster }}" alt="" loading="lazy">{% endif %}
-          <span class="promo-card__text">
-            <small>{{ "Konser · tiket tersedia" if concert else "Sedang tayang" }}</small>
-            <strong>{{ event.title }}</strong>
-            <span>{{ "Pilih kategori dan lihat pandangannya dalam 3D" if concert else "Pilih kursi dan lihat pandangannya dalam 3D" }}</span>
-          </span>
-        </a>
-      </li>
-      {% endfor %}
-    </ul>
-    <button class="promo__arrow promo__arrow--next" type="button" id="promo-next" aria-label="Promo berikutnya">
-      <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-    </button>
-    <div class="promo__dots" id="promo-dots"></div>
-  </section>
+          <form class="hero-quick-search" id="hero-quick-search-form" action="{{ url_for('landing.index') }}" method="get" role="search">
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="hero-quick-search" placeholder="Cari film, bioskop, atau konser" aria-label="Pencarian cepat film, bioskop, atau konser" autocomplete="off">
+          </form>
+        </div>
 
-  {# ---------- Katalog ---------- #}
-  <section class="section" id="katalog" aria-labelledby="catalog-title">
-    <h2 id="catalog-title">Lagi tayang</h2>
-    <ul class="film-grid" id="film-grid">
-      {% for event in events %}
-      {% set poster = asset_url(event.poster) %}
-      {% set trailer = asset_url(event.trailer) %}
-      {% set concert = event.kind == "concert" %}
-      <li class="film-card" data-tags="{{ 'konser' if concert else 'bioskop film' }}"
-          data-title="{{ (event.title ~ ' ' ~ event.meta) | lower }}">
-        <div class="film-card__poster">
-          {% if poster %}
-          <img src="{{ poster }}" alt="Poster {{ event.title }}" loading="lazy" width="300" height="450">
-          {% else %}
-          <div class="film-card__missing" role="img" aria-label="Poster belum tersedia">
-            <svg class="icon icon--lg" aria-hidden="true"><use href="#i-film"/></svg>
+        <div class="hero-cta-row">
+          <a class="btn hero-cta-primary liquid-glass-btn-primary" href="#lagi-tayang">Jelajahi Event</a>
+          <a class="btn hero-cta-glass liquid-glass-pill" href="{{ url_for('events.coldplay_overview') }}">Lihat Tur Dunia</a>
+        </div>
+
+        <dl class="hero-stats">
+          <div><dt>120+</dt><dd>Bioskop XXI</dd></div>
+          <div><dt>Tur Dunia</dt><dd>konser resmi</dd></div>
+          <div><dt>Rp 50 rb</dt><dd>mulai dari</dd></div>
+        </dl>
+      </div>
+
+      <div class="hero-right">
+        <div class="hero-globe-stage backdrop-blur-md" data-cobe-globe="hero" data-globe-size="520" aria-label="Peta Tur Dunia Coldplay 3D Interaktif">
+          <div class="hero-globe-topbar">
+            <div class="hero-globe-meta">
+              <strong>Coldplay &middot; Music of the Spheres</strong>
+              <span class="hero-globe-sub">World Tour Tracker &middot; <span data-globe-counter>Tur 3 dari 4</span></span>
+            </div>
+            <div class="hero-globe-nav">
+              <button type="button" class="globe-nav-btn liquid-glass-pill" data-globe-prev aria-label="Negara tur sebelumnya">&lsaquo;</button>
+              <button type="button" class="globe-nav-btn liquid-glass-pill" data-globe-next aria-label="Negara tur berikutnya">&rsaquo;</button>
+            </div>
           </div>
-          {% endif %}
-          <span class="film-card__rank num" aria-hidden="true">{{ loop.index }}</span>
-          <div class="film-card__actions">
-            {% if trailer %}
-            <button class="pill pill--light" type="button" data-trailer="{{ trailer }}" data-title="{{ event.title }}">
-              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-play"/></svg>
-              Lihat trailer
+
+          <div class="cobe-canvas-wrap">
+            <canvas id="hero-cobe-globe" data-cobe-canvas data-display-size="520" width="1040" height="1040"></canvas>
+
+            {# Pin bendera 3D: tiang menancap tepat di koordinat kota; dipindah tiap frame oleh cobe_globe.js dengan proyeksi Cobe yang sama, opacity 0 saat di belahan belakang bola. #}
+            <button type="button" class="globe-pin globe-pin--done" data-globe-stop="0" data-globe-pin="tokyo" aria-label="Tokyo (Completed)">
+              <img class="globe-pin__flag" src="{{ url_for('static', filename='images/flags/jp.svg') }}" alt="" width="27" height="18" draggable="false">
+              <span class="globe-pin__pole" aria-hidden="true"></span>
+              <span class="globe-pin__label liquid-glass-pill">Tokyo (Completed)</span>
             </button>
-            {% endif %}
-            <a class="pill pill--solid" href="{{ url_for('visualizer.index', type='concert', event=event.event_id) if concert
-                                              else url_for('visualizer.index', type='cinema', film=event.event_id) }}">
-              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-ticket"/></svg>
-              Beli tiket
-            </a>
+
+            <button type="button" class="globe-pin globe-pin--done" data-globe-stop="1" data-globe-pin="kaohsiung" aria-label="Kaohsiung (Completed)">
+              <img class="globe-pin__flag" src="{{ url_for('static', filename='images/flags/tw.svg') }}" alt="" width="27" height="18" draggable="false">
+              <span class="globe-pin__pole" aria-hidden="true"></span>
+              <span class="globe-pin__label liquid-glass-pill">Kaohsiung (Completed)</span>
+            </button>
+
+            <button type="button" class="globe-pin globe-pin--active" data-globe-stop="2" data-globe-pin="jakarta" aria-label="Jakarta (SUGBK)">
+              <img class="globe-pin__flag" src="{{ url_for('static', filename='images/flags/id.svg') }}" alt="" width="27" height="18" draggable="false">
+              <span class="globe-pin__pole" aria-hidden="true"></span>
+              <span class="globe-pin__label liquid-glass-pill">Jakarta (SUGBK)</span>
+            </button>
+
+            <button type="button" class="globe-pin globe-pin--upcoming" data-globe-stop="3" data-globe-pin="singapore" aria-label="Singapore (Upcoming)">
+              <img class="globe-pin__flag" src="{{ url_for('static', filename='images/flags/sg.svg') }}" alt="" width="27" height="18" draggable="false">
+              <span class="globe-pin__pole" aria-hidden="true"></span>
+              <span class="globe-pin__label liquid-glass-pill">Singapore (Upcoming)</span>
+            </button>
+
+            <div class="globe-active-card liquid-glass" data-globe-stop="2">
+              <div class="globe-active-card__head">
+                <span class="globe-pulse-dot" aria-hidden="true"></span>
+                <span> Jakarta (SUGBK) - NEXT SHOW: 19 NOV 2026</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-globe-legend" aria-label="Legenda status tur">
+            <span><i class="legend-dot legend-dot--done" aria-hidden="true"></i> Selesai</span>
+            <span><i class="legend-dot legend-dot--active" aria-hidden="true"></i> Berjalan</span>
+            <span><i class="legend-dot legend-dot--upcoming" aria-hidden="true"></i> Akan datang</span>
           </div>
         </div>
-        <h3 class="film-card__title">{{ event.title }}</h3>
-        <p class="film-card__meta">
-          {% for part in event.meta.split(" · ") %}<span class="chip">{{ part }}</span>{% endfor %}
-        </p>
-      </li>
-      {% endfor %}
-    </ul>
-    <p class="catalog-empty" id="catalog-empty" hidden>Belum ada yang cocok di sini. Coba kategori atau kata kunci lain.</p>
+      </div>
+    </div>
   </section>
 
-  {# ---------- Studio ---------- #}
-  <section class="section" aria-labelledby="studio-title">
-    <h2 id="studio-title">Cari tau studio XXI, yuk!</h2>
-    <ul class="studio-grid">
-      {% for studio_type, title, text, image in studios %}
-      {% set photo = asset_url(image) %}
-      <li class="studio-card">
-        {% if photo %}<img src="{{ photo }}" alt="" loading="lazy">{% endif %}
-        <h3>{{ title }}</h3>
-        <p>{{ text }}</p>
-        <a class="pill pill--solid" href="{{ url_for('visualizer.index', type='cinema', studio=studio_type) }}"
-           aria-label="Baca lebih lanjut tentang {{ title }}">Baca lebih lanjut</a>
-      </li>
-      {% endfor %}
-    </ul>
+  {# 2. BANNER ALERT SSO UI (Tepat di bawah Hero) #}
+  <section class="sso-strip-wrap" id="promo-mahasiswa" aria-labelledby="sso-banner-title">
+    <div class="container">
+      <div class="sso-strip sso-strip--soft-yellow">
+        <div class="sso-strip__left">
+          {% if makara_url %}
+          <img class="sso-strip__logo" src="{{ makara_url }}" alt="Makara Universitas Indonesia" width="38" height="38">
+          {% endif %}
+          <p class="sso-strip__text" id="sso-banner-title">
+            <strong>Diskon Khusus Mahasiswa UI 15%</strong> &bull; Verifikasi SSO UI sekali klik saat checkout bioskop &amp; konser!
+          </p>
+        </div>
+        <div class="sso-strip__right">
+          <a class="sso-strip__cta liquid-glass-pill liquid-glass-btn-primary" href="{{ sso_ui_login_url }}" rel="noopener">Aktifkan SSO UI</a>
+        </div>
+      </div>
+    </div>
   </section>
+
+  {# 3. TOP PROMO CAROUSEL (3 Kartu Sejajar + Navigasi Bulat + 9 Dots) #}
+  <section class="promo-carousel-section" aria-label="Sorotan Promo Utama">
+    <div class="container">
+      <div class="featured-carousel" id="promo" aria-roledescription="carousel" aria-label="Sorotan sedang tayang">
+        <button class="slider-arrow slider-arrow--prev" type="button" id="promo-prev" aria-label="Sorotan sebelumnya">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+        </button>
+        <ul class="featured-track" id="promo-track">
+          {% for item in featured_slides %}
+          {% set ev = item.event %}
+          {% set poster = asset_url(ev.poster) %}
+          {% set href = url_for('events.coldplay_overview') if item.is_concert
+                        else url_for('events.movie_detail', slug=ev.event_id) %}
+          <li class="featured-slide">
+            <a class="featured-card{% if item.is_concert %} featured-card--concert{% endif %}" href="{{ href }}">
+              <div class="featured-card__thumb">
+                <img src="{{ poster or poster_fallback_url }}" alt="Poster {{ ev.title }}" loading="lazy" width="96" height="144"
+                     onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+              </div>
+              <div class="featured-card__info">
+                <span class="featured-card__tag{% if item.is_concert %} featured-card__tag--gold{% endif %}">{{ item.carousel_tag }}</span>
+                <strong class="featured-card__title">{{ ev.title }}</strong>
+                <span class="featured-card__sub">{{ item.meta_line }}</span>
+              </div>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+        <button class="slider-arrow slider-arrow--next" type="button" id="promo-next" aria-label="Sorotan berikutnya">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+        </button>
+        <div class="promo__dots" id="promo-dots" aria-label="Indikator slide promo"></div>
+      </div>
+    </div>
+  </section>
+
+  {# 4. SECTION "Lagi tayang" (GRID 5 KOLOM) #}
+  <section class="catalog-section" id="lagi-tayang" aria-labelledby="now-playing-title">
+    <div class="container">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <h2 id="now-playing-title">Lagi tayang</h2>
+          <div class="filter-tabs" role="group" aria-label="Filter cepat hiburan" data-filter-group="now-playing">
+            {% for key, label in quick_filter_chips %}
+            <button class="filter-chip liquid-glass-pill" type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+            {% endfor %}
+          </div>
+        </div>
+        <button class="lihat-semua-btn" type="button" id="now-playing-expand" aria-expanded="false">
+          <span>Lihat semua &rsaquo;</span>
+        </button>
+      </div>
+
+      <ul class="poster-grid" id="now-playing-grid"
+          data-visible-count="{{ now_playing_cards | rejectattr('is_extra') | list | length }}">
+        {% for item in now_playing_cards %}
+        {% set ev = item.event %}
+        {% set poster = asset_url(ev.poster) %}
+        {% set trailer = asset_url(ev.trailer) %}
+        {% set detail_url = url_for('events.coldplay_overview') if item.is_concert
+                              else url_for('events.movie_detail', slug=ev.event_id) %}
+        {% set viz_url = url_for('visualizer.index', type='concert', event=ev.event_id) if item.is_concert
+                           else url_for('visualizer.index', type='cinema', film=ev.event_id) %}
+        <li class="poster-card{% if item.is_concert %} poster-card--concert{% endif %}{% if item.is_extra %} is-extra-card{% endif %}"
+            data-grid="now-playing"
+            data-kind="{{ item.kind }}"
+            data-formats="{{ item.formats }}"
+            data-days="{{ item.days }}"
+            data-extra="{{ 'true' if item.is_extra else 'false' }}"
+            data-search="{{ (ev.title ~ ' ' ~ ev.meta ~ ' ' ~ item.meta_line) | lower }}">
+          <div class="poster-card__media">
+            <a class="poster-card__cover-link" href="{{ detail_url }}" aria-label="Detail {{ ev.title }}">
+              <img src="{{ poster or poster_fallback_url }}" alt="Poster {{ ev.title }}" loading="lazy" width="268" height="402"
+                   onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+            </a>
+            <a class="poster-card__fab" href="{{ detail_url }}"
+               title="Detail &amp; jadwal {{ ev.title }}" aria-label="Buka detail {{ ev.title }}">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+            </a>
+            <div class="poster-card__hover-bar">
+              {% if trailer or item.trailer_embed %}
+              <button class="poster-hover-btn" type="button"
+                      {% if trailer %}data-trailer="{{ trailer }}"{% endif %}
+                      {% if item.trailer_embed %}data-trailer-embed="{{ item.trailer_embed }}"{% endif %}
+                      data-title="{{ ev.title }}">
+                <svg class="icon icon--xs" aria-hidden="true"><use href="#i-play"/></svg>
+                <span>Lihat trailer</span>
+              </button>
+              {% endif %}
+              <a class="poster-hover-btn poster-hover-btn--primary" href="{{ viz_url }}">
+                <span>Beli tiket</span>
+              </a>
+            </div>
+          </div>
+          <div class="poster-card__body">
+            <h3 class="poster-card__title">
+              <a href="{{ detail_url }}">{{ ev.title }}</a>
+            </h3>
+            <div class="poster-card__meta-row">
+              <span class="age-badge age-badge--{{ item.badge_variant }}">{{ item.badge }}</span>
+              <span class="poster-card__meta-text">{{ item.meta_line }}</span>
+            </div>
+            <div class="poster-card__price-row">
+              <span class="poster-card__price num">Mulai {{ item.min_price | rupiah_short }}</span>
+              {% if item.status_badge and 'Screening' in item.status_badge %}
+              <span class="poster-card__status-tag">{{ 'Midnight' if 'Midnight' in item.status_badge else 'Classic' }}</span>
+              {% elif item.is_coming_soon %}
+              <span class="poster-card__status-tag">Presale</span>
+              {% endif %}
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="catalog-empty" id="catalog-empty" hidden>Tidak ada acara yang cocok.</p>
+    </div>
+  </section>
+
+  {# 5. SECTION "Coming Soon" (GRID 5 KOLOM + CTA INGATKAN SAYA) #}
+  <section class="catalog-section" id="coming-soon" aria-labelledby="coming-soon-title">
+    <div class="container">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <h2 id="coming-soon-title">Coming Soon</h2>
+          <div class="filter-tabs" role="group" aria-label="Filter Coming Soon" data-filter-group="coming-soon">
+            <button class="filter-chip liquid-glass-pill" type="button" data-filter="all" aria-pressed="true">Semua</button>
+            <button class="filter-chip liquid-glass-pill" type="button" data-filter="film" aria-pressed="false">Film Bioskop</button>
+            <button class="filter-chip liquid-glass-pill" type="button" data-filter="concert" aria-pressed="false">Konser Musik</button>
+          </div>
+        </div>
+        <a class="lihat-semua-link" href="#lagi-tayang">Lihat semua &rsaquo;</a>
+      </div>
+
+      <ul class="poster-grid" id="coming-soon-grid"
+          data-visible-count="{{ coming_soon_cards | length }}">
+        {% for item in coming_soon_cards %}
+        {% set ev = item.event %}
+        {% set poster = asset_url(ev.poster) %}
+        {% set detail_url = url_for('events.coldplay_overview') if item.is_concert
+                              else url_for('events.movie_detail', slug=ev.event_id) %}
+        {% set viz_url = url_for('visualizer.index', type='concert', event=ev.event_id) if item.is_concert
+                           else url_for('visualizer.index', type='cinema', film=ev.event_id) %}
+        <li class="poster-card poster-card--upcoming{% if item.is_concert %} poster-card--concert{% endif %}"
+            data-grid="coming-soon"
+            data-kind="{{ item.kind }}"
+            data-formats="{{ item.formats }}"
+            data-days="{{ item.days }}"
+            data-search="{{ (ev.title ~ ' ' ~ ev.meta ~ ' ' ~ item.meta_line) | lower }}">
+          <div class="poster-card__media">
+            <a class="poster-card__cover-link" href="{{ detail_url }}" aria-label="Detail {{ ev.title }}">
+              <img src="{{ poster or poster_fallback_url }}" alt="Poster {{ ev.title }}" loading="lazy" width="268" height="402"
+                   onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+            </a>
+            <a class="poster-card__fab" href="{{ detail_url }}"
+               title="Detail &amp; jadwal {{ ev.title }}" aria-label="Buka detail {{ ev.title }}">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+            </a>
+            {% set trailer = asset_url(ev.trailer) %}
+            {% if trailer or item.trailer_embed or item.is_coming_soon %}
+            <div class="poster-card__hover-bar">
+              {% if trailer or item.trailer_embed %}
+              <button class="poster-hover-btn" type="button"
+                      {% if trailer %}data-trailer="{{ trailer }}"{% endif %}
+                      {% if item.trailer_embed %}data-trailer-embed="{{ item.trailer_embed }}"{% endif %}
+                      data-title="{{ ev.title }}">
+                <svg class="icon icon--xs" aria-hidden="true"><use href="#i-play"/></svg>
+                <span>Lihat trailer</span>
+              </button>
+              {% endif %}
+              {% if item.is_coming_soon %}
+              <a class="poster-hover-btn poster-hover-btn--primary" href="{{ viz_url }}">
+                <span>Presale 3D</span>
+              </a>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+          <div class="poster-card__body">
+            <h3 class="poster-card__title">
+              <a href="{{ detail_url }}">{{ ev.title }}</a>
+            </h3>
+            <div class="poster-card__meta-row">
+              <span class="age-badge age-badge--{{ item.badge_variant }}">{{ item.badge }}</span>
+              <span class="poster-card__meta-text">{{ item.meta_line }}</span>
+            </div>
+            <div class="poster-card__price-row">
+              <span class="poster-card__price num">Mulai {{ item.min_price | rupiah_short }}</span>
+              {% if item.is_coming_soon %}
+              <span class="poster-card__status-tag">Presale</span>
+              {% endif %}
+            </div>
+            <button type="button" class="remind-btn" data-remind-id="cs-{{ ev.event_id }}" data-remind-title="{{ ev.title }}" aria-pressed="false">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-bell"/></svg>
+              <span>Ingatkan Saya</span>
+            </button>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+
+  {# 6. OFFICIAL MERCHANDISE STORE (Dikirim ke Rumah) #}
+  <section class="catalog-section merch-section" id="official-merch" aria-labelledby="merch-title">
+    <div class="container">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <div>
+            <h2 id="merch-title">Official Merchandise &amp; Koleksi Eksklusif</h2>
+            <p class="merch-section__sub">Merchandise resmi dikirim langsung ke alamat rumahmu.</p>
+          </div>
+          <div class="filter-tabs" role="group" aria-label="Filter Official Merchandise" data-filter-group="merch">
+            <button class="filter-chip liquid-glass-pill" type="button" data-merch-filter="all" aria-pressed="true">Semua</button>
+            <button class="filter-chip liquid-glass-pill" type="button" data-merch-filter="XXI Exclusive" aria-pressed="false">XXI Exclusive</button>
+            <button class="filter-chip liquid-glass-pill" type="button" data-merch-filter="Coldplay Tour Merch" aria-pressed="false">Coldplay Tour Merch</button>
+            <button class="filter-chip liquid-glass-pill" type="button" data-merch-filter="Aksesoris" aria-pressed="false">Aksesoris</button>
+          </div>
+        </div>
+        <a class="lihat-semua-link" href="{{ url_for('checkout.cart') }}#merch-delivery-section">Lihat Keranjang &rsaquo;</a>
+      </div>
+
+      <ul class="merch-grid" id="official-merch-grid">
+        {% for merch in merch_catalog %}
+        <li class="merch-card" data-merch-category="{{ merch.category }}">
+          <div class="merch-card__visual merch-card__visual--{{ merch.tone }}">
+            <span class="merch-card__icon-art" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor">
+                {% if 'Tumbler' in merch.name %}<path d="M9 2h6v2h1v3H8V4h1V2zm-1 6h8l-1 13H9L8 8z"/>
+                {% elif 'Tee' in merch.name %}<path d="M8.5 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5.5-3a3.5 3.5 0 0 1-7 0z"/>
+                {% elif 'Popcorn' in merch.name %}<path d="M6 9h12l-1.4 11H7.4L6 9zM7 7a2.5 2.5 0 0 1 4-1.7A2.5 2.5 0 0 1 16 6.2 2.5 2.5 0 0 1 17 9H7V7z"/>
+                {% else %}<path d="M6 8h12l1 13H5L6 8zm3 0V6a3 3 0 0 1 6 0v2h-2V6a1 1 0 0 0-2 0v2H9z"/>{% endif %}
+              </svg>
+            </span>
+          </div>
+          <div class="merch-card__body">
+            <span class="merch-card__cat">{{ merch.category }}</span>
+            <h3 class="merch-card__title">{{ merch.name }}</h3>
+            <p class="merch-card__desc">{{ merch.desc }}</p>
+            <div class="merch-card__foot">
+              <strong class="merch-card__price num">{{ merch.price | rupiah }}</strong>
+              <button type="button" class="btn merch-add-btn liquid-glass-pill" data-merch-add="{{ merch.item_id }}" data-merch-name="{{ merch.name }}">
+                + Keranjang
+              </button>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+  </div>
 </div>
 
-<dialog class="trailer-dialog" id="trailer-dialog" aria-labelledby="trailer-title">
+{# Modal Trailer Native & YouTube Resmi #}
+<dialog class="trailer-dialog liquid-glass-modal" id="trailer-dialog" aria-labelledby="trailer-title">
   <div class="trailer-dialog__head">
-    <h2 id="trailer-title"></h2>
-    <form method="dialog">
-      <button class="btn btn--icon btn--ghost" aria-label="Tutup trailer">
-        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
-      </button>
-    </form>
+    <h2 id="trailer-title">Trailer</h2>
+    <button type="button" class="btn btn--icon btn--ghost" id="landing-trailer-close" aria-label="Tutup trailer">
+      <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+    </button>
   </div>
   <video id="trailer-video" controls playsinline preload="none"></video>
+  <iframe id="trailer-embed-frame" class="trailer-dialog__embed" title="Trailer Resmi"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowfullscreen referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
 </dialog>
 {% endblock %}
 
-{% block footer %}
-<footer class="site-footer landing-footer">
-  <div class="container">
-    <nav class="landing-footer__links" aria-label="Tautan kaki">
-      <a href="{{ url_for('landing.index') }}">Beranda</a>
-      <a href="{{ url_for('visualizer.index') }}">Pilih Kursi & POV 3D</a>
-      <a href="{{ url_for('checkout.index') }}">Pesanan Saya</a>
-    </nav>
-    <p>
-      Copyright © 2026 titiket.com. Proyek tugas kuliah Dasar-Dasar Pemrograman 1, tidak berafiliasi dengan
-      Cinema XXI maupun penyelenggara konser resmi. Poster dan trailer adalah milik pemegang hak cipta masing-masing.
-    </p>
-  </div>
-</footer>
-{% endblock %}
-
 {% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/cobe_globe.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/landing.js') }}"></script>
 {% endblock %}
