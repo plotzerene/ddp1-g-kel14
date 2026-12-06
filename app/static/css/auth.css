@@ -496,12 +496,40 @@ html.dark .auth-lock-badge {
   line-height: 1.45;
 }
 
+.nav-profile-btn[hidden] {
+  display: none !important;
+}
+
+.auth-modal__close:focus:not(:focus-visible),
+.auth-entry:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .auth-modal__close:focus-visible,
 .auth-modal__sso:focus-visible,
 .auth-oauth-btn:focus-visible,
 .auth-btn-primary:focus-visible,
 .auth-entry:focus-visible {
-  outline: 3px solid var(--color-info);
+  outline: 2px solid rgba(15, 23, 42, 0.38);
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] .auth-modal__close:focus-visible,
+html[data-theme="dark"] .auth-modal__sso:focus-visible,
+html[data-theme="dark"] .auth-oauth-btn:focus-visible,
+html[data-theme="dark"] .auth-btn-primary:focus-visible,
+html[data-theme="dark"] .auth-entry:focus-visible,
+html.dark .auth-modal__close:focus-visible,
+html.dark .auth-modal__sso:focus-visible,
+html.dark .auth-oauth-btn:focus-visible,
+html.dark .auth-btn-primary:focus-visible,
+html.dark .auth-entry:focus-visible,
+body.cinema-landing .auth-modal__close:focus-visible,
+body.cinema-landing .auth-modal__sso:focus-visible,
+body.cinema-landing .auth-oauth-btn:focus-visible,
+body.cinema-landing .auth-btn-primary:focus-visible,
+body.cinema-landing .auth-entry:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.55);
   outline-offset: 2px;
 }
 

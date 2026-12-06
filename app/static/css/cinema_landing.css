@@ -177,6 +177,22 @@ body.cinema-landing .cinema-cta__btn {
   font-weight: 600;
 }
 
+body.cinema-landing .cinema-cta__btn:focus:not(:focus-visible) {
+  outline: none;
+}
+
+body.cinema-landing .cinema-cta__btn:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.55);
+  outline-offset: 2px;
+}
+
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:hover,
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:focus-visible,
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:active {
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
 body.cinema-landing .cinema-cta__btn--ghost {
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.09);
@@ -200,12 +216,12 @@ body.cinema-landing .cinema-cta__btn--ghost:hover {
 
 .cinema-guest-link:hover,
 .cinema-guest-link:focus-visible {
-  color: #2DD4BF;
+  color: #F8FAFC;
   text-decoration-color: currentColor;
 }
 
 .cinema-guest-link:focus-visible {
-  outline: 2px solid #2DD4BF;
+  outline: 2px solid rgba(248, 250, 252, 0.55);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -441,6 +457,11 @@ html[data-theme="light"] body.cinema-landing .auth-modal__sso:hover {
   border-color: rgba(250, 204, 21, 0.55);
   background: rgba(234, 179, 8, 0.2);
   color: #FACC15;
+}
+
+body.cinema-landing .ai-widget,
+body.cinema-landing .ai-fab {
+  display: none !important;
 }
 
 html[data-theme="light"] body.cinema-landing .ai-fab {

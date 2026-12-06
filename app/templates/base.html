@@ -138,7 +138,7 @@
       </div>
 
       <div class="header-actions">
-        <a class="btn nav-profile-btn" href="{{ url_for('checkout.profile') }}" aria-label="Pesanan Saya" title="Pesanan Saya" {% if current_step == 'profile' %}aria-current="page"{% endif %}>
+        <a class="btn nav-profile-btn" href="{{ url_for('checkout.profile') }}" aria-label="Pesanan Saya" title="Pesanan Saya" data-auth-member {% if not is_authenticated %}hidden{% endif %} {% if current_step == 'profile' %}aria-current="page"{% endif %}>
           <svg class="icon icon--sm" aria-hidden="true"><use href="#i-ticket"/></svg>
           <span>Pesanan Saya</span>
         </a>

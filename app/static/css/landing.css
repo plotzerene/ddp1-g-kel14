@@ -1786,3 +1786,53 @@ html[data-theme="dark"] .sso-strip--soft-yellow {
   font-weight: 700;
   cursor: pointer;
 }
+
+/* Sembunyikan banner SSO UI bila user sudah terverifikasi Mahasiswa UI */
+body[data-user-ui="1"] .sso-strip-wrap {
+  display: none !important;
+}
+
+/* Mobile 390px: pastikan Coldplay World Tour Tracker & carousel tidak terpotong dan aman dari AI FAB */
+@media (max-width: 767px) {
+  .hero-globe-stage {
+    width: 100%;
+    max-width: 100%;
+    min-height: 0;
+    padding: 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .hero-globe-topbar {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .hero-globe-meta {
+    min-width: 0;
+  }
+
+  .hero-globe-nav {
+    flex-shrink: 0;
+  }
+
+  .cobe-canvas-wrap {
+    max-width: min(100%, 310px);
+  }
+
+  .hero-globe-legend {
+    padding-bottom: 12px;
+  }
+
+  .featured-carousel {
+    overflow: hidden;
+  }
+
+  .slider-arrow--prev {
+    left: 6px;
+  }
+
+  .slider-arrow--next {
+    right: 6px;
+  }
+}
