@@ -108,7 +108,6 @@ QUICK_FILTER_CHIPS: tuple[tuple[str, str], ...] = (
 )
 
 
-@landing_bp.get("/")
 @landing_bp.get("/home")
 def index():
     catalog = _catalog_by_id()

@@ -46,7 +46,9 @@ def create_app(config: dict | None = None) -> Flask:
     from .blueprints.landing import landing_bp
     from .blueprints.visualizer import visualizer_bp
     from .blueprints.visualizer.routes import studio_pov
+    from .blueprints.welcome import welcome_bp
 
+    app.register_blueprint(welcome_bp)
     app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(assistant_bp)
     app.register_blueprint(intro_bp)
