@@ -334,7 +334,7 @@ function syncTerminology(pov) {
   }
   const fsExitLbl = $('fs-exit-label');
   if (fsExitLbl) fsExitLbl.textContent = standing ? 'Kembali ke Peta Area (Esc)' : 'Kembali ke Peta Kursi (Esc)';
-  $('insight-title').textContent = standing ? 'Spot Insight' : 'Seat Insight';
+  $('insight-title').textContent = 'Ringkasan Kursi';
 }
 
 function syncVenueTabs(blockId = null) {
@@ -2252,7 +2252,7 @@ async function startWayfinding() {
   clearReservationTimers();
   document.body.classList.add('is-wayfinding-mode');
   setTheaterFullscreen(true);
-  setVeil(true, 'Memuat rute spasial 3D…');
+  setVeil(true, 'Menyiapkan panduan jalan ke kursimu…');
   const rawSeat = new URLSearchParams(window.location.search).get('seat')
     || (state.pov && state.pov.seat && state.pov.seat.seat_id)
     || 'cat3:R14:S163';

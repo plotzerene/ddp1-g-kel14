@@ -193,9 +193,6 @@
                 </button>
                 <label class="visually-hidden" for="range-volume">Volume</label>
                 <input class="range range--volume" type="range" id="range-volume" min="0" max="100" value="70">
-                <button class="viewport-media-bar__btn" type="button" id="btn-maximize-video" aria-label="Maximize layar penuh" onclick="document.getElementById('btn-fullscreen').click()">
-                  <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>
-                </button>
               </div>
 
               <div class="fullscreen-hud" id="fullscreen-hud" hidden>
@@ -309,8 +306,8 @@
                   <dl class="num" id="spec-list"></dl>
                 </details>
 
-                <div class="theater-insight" id="theater-insight" aria-label="{{ 'Seat Insight' if venue.kind.value == 'cinema' else 'Spot Insight' }}">
-                  <p class="theater-insight__title">{{ 'SEAT INSIGHT' if venue.kind.value == 'cinema' else 'SPOT INSIGHT' }}</p>
+                <div class="theater-insight" id="theater-insight" aria-label="Ringkasan Kursi">
+                  <p class="theater-insight__title">RINGKASAN KURSI</p>
                   <div class="theater-insight__gauge">
                     <svg viewBox="0 0 116 116" aria-hidden="true">
                       <circle class="theater-insight__track" cx="58" cy="58" r="50" pathLength="100"/>
@@ -342,7 +339,7 @@
                     <span class="spatial-step-dot" data-spatial-step="2">3</span>
                   </div>
                   <div class="spatial-route-hud__copy">
-                    <span class="spatial-route-hud__eyebrow">RUTE SPASIAL 3D GBK</span>
+                    <span class="spatial-route-hud__eyebrow">PANDUAN JALAN KE KURSIMU</span>
                     <strong class="spatial-route-hud__title" id="spatial-route-title">Titik 1/3 · Plaza Luar SUGBK</strong>
                   </div>
                   <div class="spatial-route-hud__actions">
@@ -353,9 +350,9 @@
 
                 {% if wayfinding %}
                 {# Dock Liquid Glass tur 3 langkah (?mode=wayfinding) — Rail Navigation terpadu. #}
-                <div class="wayfinding-dock liquid-glass-dock" id="wayfinding-dock" role="group" aria-label="Navigasi rute spasial 3D">
+                <div class="wayfinding-dock liquid-glass-dock" id="wayfinding-dock" role="group" aria-label="Panduan jalan ke kursimu">
                   <div class="wayfinding-dock__header">
-                    <p class="wayfinding-dock__label wayfinding-title" id="wayfinding-label" aria-live="polite">Memuat rute 3D menuju kursi Anda…</p>
+                    <p class="wayfinding-dock__label wayfinding-title" id="wayfinding-label" aria-live="polite">Menyiapkan panduan jalan ke kursimu…</p>
                     <p class="wayfinding-desc" id="wayfinding-desc">Menyiapkan panduan rel menuju gerbang dan sektor kursi.</p>
                   </div>
                   <div class="wayfinding-dock__controls">
@@ -473,7 +470,7 @@
 
       {# INSIGHT LENGKAP & SPESIFIKASI TEKNIS #}
       <section class="panel insight" aria-labelledby="insight-title">
-        <h2 id="insight-title">{{ 'Seat Insight' if venue.kind.value == 'cinema' else 'Spot Insight' }}</h2>
+        <h2 id="insight-title">Ringkasan Kursi</h2>
         <div class="insight__body">
           <div class="score-ring" id="score-ring-wrap">
             <svg viewBox="0 0 116 116" aria-hidden="true">

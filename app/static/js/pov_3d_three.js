@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { MODEL_SPECS, bakeParts, loadModel } from './model_assets.js';
-import { WayfindingRouter, GBK_RX, GBK_RZ, gbkBowlY, applyGbkGeometrySpec, getGbkGeometrySpec } from './wayfinding_router.js';
+import { WayfindingRouter, parseSeatParam, GBK_RX, GBK_RZ, gbkBowlY, applyGbkGeometrySpec, getGbkGeometrySpec } from './wayfinding_router.js';
 import { MinimapRadar } from './minimap_controller.js';
 
 const TAU = Math.PI * 2;
@@ -27,6 +27,12 @@ const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 
 const WAY_DATA_URL = new URL('../models/gbk_wayfinding.json', import.meta.url);
 const GEOM_SPEC_URL = new URL('../data/gbk_geometry_spec.json', import.meta.url);
 const WAYPOINT_SEAT_ID = 'cat3:R14:S163';   // kursi acuan default bila URL tanpa ?seat=
+const VALID_GBK_PREFIXES = new Set([
+  'ultimate', 'cat1', 'cat2', 'cat2a', 'cat2b', 'cat2b_n', 'cat2b_s',
+  'cat3', 'cat4', 'cat4a', 'cat4b', 'cat5', 'cat5a', 'cat5b',
+  'cat6', 'cat7', 'cat7a', 'cat7b', 'cat8', 'cat8a', 'cat8b',
+  'vip', 'festival', 'my_universe', 'floor',
+]);
 const WAY_EYE = 1.65;                       // tinggi mata berjalan di rel kurva (m)
 const WAY_FOV = 60;
 const WAY_TWEEN_DURATION = 2.2;             // durasi transisi tombol auto-jump 2,2 detik (easeInOutCubic)
@@ -1063,7 +1069,10 @@ export class PovScene {
     this.fourDX = { on: false, level: 0, config: null, pivot: null };
     this.scene.fog = null;
     if (layout.kind === 'cinema') this._buildCinema(layout);
-    else this._buildStadium(layout);
+    else {
+      this._buildStadium(layout);
+      this.enableStadiumPreview();
+    }
     this.media.setSource(layout.media.video, layout.media.video_label);
     if (layout.kind === 'cinema') this.media.standby();       // film menunggu sampai lampu ruangan mulai meredup
   }
@@ -3457,6 +3466,32 @@ export class PovScene {
       },
     };
     const cfg = presets[valid];
+    if (this._way && this.wayGroup.visible && !this.wayfinding) {
+      this.scene.background = new THREE.Color(cfg.bg);
+      this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
+      if (this._wayLightRig && this._wayLightRig.length >= 3) {
+        const [hemi, keyLight, rimLight] = this._wayLightRig;
+        hemi.color.setHex(cfg.hemiSky);
+        hemi.groundColor.setHex(cfg.hemiGround);
+        hemi.intensity = valid === 'open_gate' ? 1.35 : (valid === 'golden_hour' ? 1.05 : (valid === 'transition_rain' ? 0.72 : 0.85));
+        keyLight.color.setHex(valid === 'golden_hour' ? 0xffd2a6 : 0xeef4ff);
+        keyLight.intensity = valid === 'open_gate' ? 1.45 : (valid === 'golden_hour' ? 1.25 : (valid === 'transition_rain' ? 0.85 : 1.15));
+        rimLight.intensity = valid === 'open_gate' ? 0.35 : 0.45;
+      }
+      if (this._way.stageLights) {
+        const fx = this._way.stageLights;
+        const showStage = cfg.stageScale > 0.01;
+        if (fx.mesh) fx.mesh.visible = cfg.beamScale > 0.01;
+        if (fx.lasers) fx.lasers.visible = valid === 'peak_show';
+        if (fx.stageLight) fx.stageLight.visible = showStage;
+        if (fx.washL) fx.washL.visible = showStage;
+        if (fx.washR) fx.washR.visible = showStage;
+      }
+      if (this._way.searchlights?.mesh) {
+        this._way.searchlights.mesh.visible = cfg.beamScale > 0.01;
+      }
+      return;
+    }
     this.scene.background = new THREE.Color(cfg.bg);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
     const posAttr = atmo.skyGeometry.attributes.position;
@@ -3528,7 +3563,21 @@ export class PovScene {
     this.pov = pov;
 
     const camera = pov.camera;
-    if (clusterCenter && Number.isFinite(Number(clusterCenter.x)) && Number.isFinite(Number(clusterCenter.z))
+    const useGbkSolidPreview = !this.wayfinding && Boolean(this._way && this.wayGroup.visible && this.layout && this.layout.kind !== 'cinema');
+    if (useGbkSolidPreview) {
+      const pose = this._resolveGbkPreviewPose(pov);
+      if (pose) {
+        this.goal.pos.copy(pose.pos);
+        this.goal.yaw = pose.yaw;
+        this.goal.pitch = pose.pitch;
+      }
+      this.goal.fov = camera.fov_deg || 55;
+      if (this.camera.near !== 0.25 || this.camera.far !== 1600.0) {
+        this.camera.near = 0.25;
+        this.camera.far = 1600.0;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (clusterCenter && Number.isFinite(Number(clusterCenter.x)) && Number.isFinite(Number(clusterCenter.z))
         && Array.isArray(camera.look_at)) {
       const px = Number(clusterCenter.x);
       const py = Number.isFinite(Number(camera.position[1])) ? Number(camera.position[1]) : Number(clusterCenter.y || 1.2);
@@ -3540,17 +3589,24 @@ export class PovScene {
       this.goal.pos.set(px, py, pz);
       this.goal.yaw = Math.atan2(-dx, -dz);
       this.goal.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      this.goal.fov = camera.fov_deg;
+      const minFar = Math.max(3000.0, camera.far || 3000.0);
+      if (this.camera.near !== camera.near || this.camera.far !== minFar) {
+        this.camera.near = camera.near || 0.1;
+        this.camera.far = minFar;
+        this.camera.updateProjectionMatrix();
+      }
     } else {
       this.goal.pos.set(...camera.position);
       this.goal.yaw = camera.yaw_rad;
       this.goal.pitch = camera.pitch_rad;
-    }
-    this.goal.fov = camera.fov_deg;
-    const minFar = Math.max(3000.0, camera.far || 3000.0);
-    if (this.camera.near !== camera.near || this.camera.far !== minFar) {
-      this.camera.near = camera.near || 0.1;
-      this.camera.far = minFar;
-      this.camera.updateProjectionMatrix();
+      this.goal.fov = camera.fov_deg;
+      const minFar = Math.max(3000.0, camera.far || 3000.0);
+      if (this.camera.near !== camera.near || this.camera.far !== minFar) {
+        this.camera.near = camera.near || 0.1;
+        this.camera.far = minFar;
+        this.camera.updateProjectionMatrix();
+      }
     }
     if (seatChanged || targetChanged) this.resetLook();
     this.damping = mode === 'quick' ? 14 : 4.5;
@@ -3565,9 +3621,11 @@ export class PovScene {
       this.camera.updateProjectionMatrix();
     }
 
-    const standingRetarget = targetChanged && pov.seat_frame.seat_type === 'festival';
-    if (seatChanged || standingRetarget) this._buildLocal(pov);
-    else this._buildFrontSpectator(pov);
+    if (!useGbkSolidPreview) {
+      const standingRetarget = targetChanged && pov.seat_frame.seat_type === 'festival';
+      if (seatChanged || standingRetarget) this._buildLocal(pov);
+      else this._buildFrontSpectator(pov);
+    }
     this.media.applyAcoustics(pov.acoustics.web_audio);
   }
 
@@ -3729,9 +3787,91 @@ export class PovScene {
    * Gagal memuat (404/jaringan) → tetap di stadion prosedural dan tur mendarat di POV kursi.
    * @returns {Promise<boolean>} true bila aset terpasang
    */
-  async enableWayfinding(rawSeat = null) {
-    if (!this.layout || this.layout.kind === 'cinema') return false;
-    const seatArg = rawSeat || (this.pov && this.pov.seat && this.pov.seat.seat_id) || WAYPOINT_SEAT_ID;
+  _validateWaySeat(rawSeat) {
+    if (!rawSeat) return { seatId: WAYPOINT_SEAT_ID, isFallback: false };
+    const text = String(rawSeat).trim();
+    if (!text) return { seatId: WAYPOINT_SEAT_ID, isFallback: false };
+    const token = text.toLowerCase().replace(/[^a-z0-9_]+/g, ':').split(':').filter(Boolean)[0] || '';
+    if (VALID_GBK_PREFIXES.has(token) || token.startsWith('vip')) {
+      return { seatId: text, isFallback: false };
+    }
+    return { seatId: WAYPOINT_SEAT_ID, isFallback: true };
+  }
+
+  _showWayfindingToast(message) {
+    if (typeof document === 'undefined' || !message) return;
+    const existing = document.getElementById('wayfinding-fallback-toast');
+    if (existing) existing.remove();
+    const el = document.createElement('div');
+    el.id = 'wayfinding-fallback-toast';
+    el.className = 'wayfinding-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.textContent = message;
+    document.body.appendChild(el);
+    window.setTimeout(() => el.classList.add('is-fading'), 4800);
+    window.setTimeout(() => el.remove(), 5200);
+  }
+
+  _resolveGbkPreviewPose(pov) {
+    const way = this._way;
+    if (!way?.router || !pov?.seat) return null;
+    const parsed = parseSeatParam(pov.seat.seat_id || WAYPOINT_SEAT_ID);
+    const resolved = way.router.resolveSeatPosition(parsed);
+    if (!resolved?.seatPos) return null;
+
+    let sx = resolved.seatPos.x;
+    let sy = resolved.seatPos.y;
+    let sz = resolved.seatPos.z;
+    if (!parsed.isStanding && way.fullBowlSeats?.seatPositions) {
+      const arr = way.fullBowlSeats.seatPositions;
+      const count = way.fullBowlSeats.mesh?.count || 0;
+      let bestIdx = -1;
+      let bestDistSq = 2.25; // maks 1.5 m agar tetap di baris & sektor yang sama
+      for (let i = 0; i < count; i += 1) {
+        const dx = arr[i * 3] - sx;
+        const dy = arr[i * 3 + 1] - sy;
+        const dz = arr[i * 3 + 2] - sz;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        sx = arr[bestIdx * 3];
+        sy = arr[bestIdx * 3 + 1];
+        sz = arr[bestIdx * 3 + 2];
+      }
+    }
+
+    const standing = parsed.isStanding || pov.viewer?.posture === 'standing';
+    const rawEye = Number(pov.viewer?.eye_height_m);
+    const eyeOffset = standing
+      ? Math.max(1.55, Number.isFinite(rawEye) ? rawEye : 1.65)
+      : Math.max(1.18, Number.isFinite(rawEye) ? rawEye : 1.24);
+    const horizLen = Math.hypot(sx, sz) || 1;
+    const nudge = parsed.isStanding ? 0 : 0.10;
+    const ex = sx - (sx / horizLen) * nudge;
+    const ey = sy + eyeOffset;
+    const ez = sz - (sz / horizLen) * nudge;
+    const look = resolved.seatLookAt || new THREE.Vector3(0, 8.0, -38.0);
+    return this._lookPose([ex, ey, ez], [look.x, look.y, look.z], pov.camera?.fov_deg || 55);
+  }
+
+  _setWayOverlaysVisible(visible) {
+    const way = this._way;
+    if (!way) return;
+    if (way.ribbon?.mesh) way.ribbon.mesh.visible = visible;
+    if (way.seatPointer?.group) way.seatPointer.group.visible = visible;
+    if (way.beacon) way.beacon.visible = visible;
+    if (way.targetSeat) way.targetSeat.visible = visible && !way.route?.parsed?.isStanding && !way.fullBowlSeats;
+    if (!visible && way.fullBowlSeats) {
+      this._highlightFullBowlSeat(way.fullBowlSeats, null, true);
+    }
+  }
+
+  _ensureWayAssets(seatArg) {
     if (!this._wayLoad) {
       const dataPromise = fetch(WAY_DATA_URL)
         .then((response) => (response.ok ? response.json() : null))
@@ -3747,14 +3887,50 @@ export class PovScene {
         this._wayLoad = null;
         return false;
       });
-    } else if (this._way && rawSeat) {
-      this._applyWayRoute(seatArg);
     }
-    const ok = await this._wayLoad;
+    return this._wayLoad;
+  }
+
+  async enableStadiumPreview(rawSeat = null) {
+    if (!this.layout || this.layout.kind === 'cinema') return false;
+    const seatArg = rawSeat || (this.pov && this.pov.seat && this.pov.seat.seat_id) || WAYPOINT_SEAT_ID;
+    const ok = await this._ensureWayAssets(seatArg);
+    if (!ok || this.wayfinding || !this.layout || this.layout.kind === 'cinema') return ok;
+    this.wayGroup.visible = true;
+    this.world.visible = false;
+    this.local.visible = false;
+    this._setWayOverlaysVisible(false);
+    this.camera.near = 0.25;
+    this.camera.far = 1600.0;
+    this.camera.updateProjectionMatrix();
+    this.scene.background = new THREE.Color(0x03040a);
+    this.scene.fog = new THREE.FogExp2(0x0B1020, 0.0012);
+    this.scene.environment = this._getWayNightEnvMap();
+    this.setConcertPhase(this.concertPhase);
+    if (this.pov) this.applyPov(this.pov, 'jump');
+    return true;
+  }
+
+  async enableWayfinding(rawSeat = null) {
+    if (!this.layout || this.layout.kind === 'cinema') return false;
+    const rawInput = rawSeat || (this.pov && this.pov.seat && this.pov.seat.seat_id) || WAYPOINT_SEAT_ID;
+    const { seatId, isFallback } = this._validateWaySeat(rawInput);
+    const hadWay = Boolean(this._way);
+    const ok = await this._ensureWayAssets(seatId);
+    if (ok && (hadWay || rawSeat)) {
+      this._applyWayRoute(seatId);
+    }
     this.wayGroup.visible = ok;
     this.world.visible = !ok;       // lampu `world` ikut padam; GLB memakai lampunya sendiri + langit/xylo restorasi
     this.local.visible = !ok;
     if (ok) {
+      this._setWayOverlaysVisible(true);
+      if (this._way?.route) {
+        this._way.route.isFallbackSeat = isFallback;
+      }
+      if (isFallback) {
+        this._showWayfindingToast('Kursi tidak ditemukan. Menampilkan panduan ke kursi contoh (CAT 3 · Baris 14 · Kursi 163).');
+      }
       this._wayKeys.clear();
       this._wayManualDir = 0;
       this.camera.near = 0.4;
@@ -5598,7 +5774,7 @@ export class PovScene {
     }
     this.media.updateListener(camera);
     if (this._way && this.wayGroup.visible) this._updateWayZoneCull(camera.position);
-    if (this._way && this.wayGroup.visible && this.minimap && this._way.route) {
+    if (this.wayfinding && this._way && this.wayGroup.visible && this.minimap && this._way.route) {
       this.minimap.update(
         camera.position,
         camera.rotation.y,

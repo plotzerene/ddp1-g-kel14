@@ -3883,17 +3883,7 @@ html.is-theater-open .picker.picker--sheet {
 .fullscreen-hud .pov-metric__value:not(.pov-metric__value--teal) { color: var(--hud-text); }
 
 .theater-spec {
-  position: fixed;
-  top: 150px;
-  left: 28px;
-  z-index: 10001;
-  max-width: 320px;
-  max-height: 40dvh;
-  overflow-y: auto;
-  padding: 10px 16px;
-  border-radius: 18px;
-  pointer-events: auto;
-  font-size: 13px;
+  display: none !important;
 }
 
 .theater-spec summary { cursor: pointer; font-weight: 600; color: var(--hud-text); }
@@ -5106,6 +5096,8 @@ body.is-wayfinding-mode #concert-timelapse-bar,
 body.is-wayfinding-mode #spatial-route-hud,
 body.is-wayfinding-mode #tour-bar,
 body.is-wayfinding-mode #tikbuddy-root,
+body.is-wayfinding-mode .ai-widget,
+body.is-wayfinding-mode .ai-fab,
 body.is-wayfinding-mode #reservation-expired-root,
 body.is-wayfinding-mode #reservation-timeout-modal,
 body.is-wayfinding-mode .reservation-modal,
@@ -5122,6 +5114,28 @@ body.is-wayfinding-mode .fullscreen-hud__top {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
+  background: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+body.is-wayfinding-mode .fullscreen-hud__top::before,
+body.is-wayfinding-mode .fullscreen-hud__top::after,
+body.is-wayfinding-mode .theater-chips::before,
+body.is-wayfinding-mode .theater-chips::after {
+  display: none !important;
+}
+
+body.is-wayfinding-mode .theater-chips {
+  background: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
 }
 
 .wayfinding-back {
@@ -5454,4 +5468,86 @@ body.is-wayfinding-mode .wayfinding-back * {
 body.is-wayfinding-mode .theater-chip,
 body.is-wayfinding-mode .wayfinding-back {
   border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+/* Mini-preview 3D: kurangi kepadatan HUD & beri ruang lega (skor tampil di Ringkasan Kursi) */
+.viewport:not(.is-fullscreen-theater) #hud-score {
+  display: none !important;
+}
+
+.viewport:not(.is-fullscreen-theater) .hud--tl {
+  top: 10px;
+  left: 10px;
+  padding: 5px 10px;
+  max-width: calc(100% - 146px);
+}
+
+.viewport:not(.is-fullscreen-theater) .hud--tr {
+  top: 10px;
+  right: 10px;
+}
+
+.viewport:not(.is-fullscreen-theater) .viewport__expand-btn {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+/* Mobile 390px: pastikan label HUD XXI & GBK tidak terpotong */
+@media (max-width: 767px) {
+  .viewport:not(.is-fullscreen-theater) .hud--tl {
+    max-width: calc(100% - 64px);
+  }
+
+  .viewport:not(.is-fullscreen-theater) .hud--hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: calc(100% - 20px);
+    padding: 4px 10px;
+    font-size: 11px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  /* Wayfinding mobile: Mini Map di atas dock bawah agar 0 overlap dengan tombol Kembali & chip SUGBK */
+  body.is-wayfinding-mode .minimap-glass-card {
+    top: auto;
+    right: 12px;
+    bottom: 184px;
+    width: 132px;
+    padding: 8px;
+    gap: 6px;
+  }
+
+  body.is-wayfinding-mode #spatialMinimap {
+    width: 114px;
+    height: 114px;
+  }
+}
+
+/* Toast fallback kursi wayfinding */
+.wayfinding-toast {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10005;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid rgba(255, 214, 10, 0.45);
+  color: #F8FAFC;
+  font: 500 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.28s ease;
+}
+
+.wayfinding-toast.is-fading {
+  opacity: 0;
 }
