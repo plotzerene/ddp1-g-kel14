@@ -275,6 +275,38 @@
         <div><dt>NOMOR WHATSAPP</dt><dd class="num">+62 812 3456 7890</dd></div>
       </dl>
     </div>
+
+    <!-- Seksi Keamanan dengan Tombol Pop-out Modal -->
+    <div class="checkout__section" style="margin-top: 24px;">
+      <div class="checkout__section-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <h2>Keamanan &amp; Kata Sandi</h2>
+          <p class="text-muted" style="margin-top: 4px; font-size: 0.9rem;">Kelola kata sandi akun Anda secara berkala untuk menjaga keamanan data.</p>
+        </div>
+        {% if not user.is_ui_student %}
+        <button type="button" class="btn btn--primary btn--sm" id="open-change-password-btn">
+          Ubah Kata Sandi
+        </button>
+        {% endif %}
+      </div>
+
+      {% if user.is_ui_student %}
+        <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan SSO UI. Pengaturan kata sandi dikelola langsung oleh sistem SSO Universitas Indonesia.</p>
+      {% endif %}
+
+      <!-- Notifikasi Pesan Sukses / Error -->
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <!-- Penanda HTML murni untuk JavaScript -->
+          <div id="flash-message-flag" hidden></div>
+          {% for category, message in messages %}
+            <div class="alert alert-{{ 'danger' if category == 'error' else 'success' }}" style="margin-top: 16px; padding: 10px 14px; border-radius: 8px;">
+              {{ message }}
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+    </div>
   </section>
   {% endif %}
 </div>
@@ -358,4 +390,182 @@
   </div>
   <div id="profile-eticket-body"></div>
 </dialog>
+
+<style>
+  .profile-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    margin-bottom: 16px;
+    border: 1px solid transparent;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-family: inherit;
+  }
+  .profile-alert--success {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.3);
+    color: #34d399;
+  }
+  .profile-alert--danger {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #f87171;
+  }
+  .profile-alert__icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  .toggle-pwd-btn {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.2s ease;
+  }
+  .toggle-pwd-btn:hover {
+    color: #f8fafc;
+  }
+</style>
+
+<!-- POP-OUT MODAL UBAH KATA SANDI (Liquid Glass Theme) -->
+<dialog class="eticket-modal liquid-glass-modal" id="change-password-modal" aria-labelledby="change-password-title">
+  <div class="eticket-modal__head">
+    <h2 id="change-password-title" style="font-family: inherit;">Ubah Kata Sandi</h2>
+    <button type="button" class="btn btn--secondary btn--sm" id="change-password-close">Tutup</button>
+  </div>
+  
+  <div style="padding: 24px; font-family: inherit;">
+    <!-- Notifikasi Sukses / Error Berdesain Liquid Glass -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div id="flash-message-flag" hidden></div>
+        {% for category, message in messages %}
+          {% set is_error = (category == 'error') %}
+          <div class="profile-alert profile-alert--{{ 'danger' if is_error else 'success' }}" role="alert">
+            <svg class="profile-alert__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              {% if is_error %}
+                <circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>
+              {% else %}
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>
+              {% endif %}
+            </svg>
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form action="{{ url_for('auth.change_password') }}" method="POST" class="auth-form" style="display: flex; flex-direction: column; gap: 14px; font-family: inherit;">
+      
+      <!-- Input 1: Kata Sandi Saat Ini -->
+      <div class="auth-field">
+        <label for="old_password" style="font-family: inherit;">Kata Sandi Saat Ini</label>
+        <div style="position: relative; width: 100%;">
+          <input id="old_password" name="old_password" class="input" type="password" placeholder="Masukkan kata sandi lama" required style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <button type="button" class="toggle-pwd-btn" data-target="old_password" aria-label="Tampilkan kata sandi">
+            <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Input 2: Kata Sandi Baru -->
+      <div class="auth-field">
+        <label for="new_password" style="font-family: inherit;">Kata Sandi Baru</label>
+        <div style="position: relative; width: 100%;">
+          <input id="new_password" name="new_password" class="input" type="password" placeholder="Minimal 6 karakter" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <button type="button" class="toggle-pwd-btn" data-target="new_password" aria-label="Tampilkan kata sandi">
+            <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Input 3: Konfirmasi Kata Sandi Baru -->
+      <div class="auth-field">
+        <label for="confirm_password" style="font-family: inherit;">Konfirmasi Kata Sandi Baru</label>
+        <div style="position: relative; width: 100%;">
+          <input id="confirm_password" name="confirm_password" class="input" type="password" placeholder="Ulangi kata sandi baru" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <button type="button" class="toggle-pwd-btn" data-target="confirm_password" aria-label="Tampilkan kata sandi">
+            <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; font-family: inherit;">
+        <button type="button" class="btn btn--secondary" id="change-password-cancel">Batal</button>
+        <button type="submit" class="btn btn--primary">Simpan Kata Sandi</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    // 1. Logika Modal
+    const modal = document.getElementById('change-password-modal');
+    const openBtn = document.getElementById('open-change-password-btn');
+    const closeBtn = document.getElementById('change-password-close');
+    const cancelBtn = document.getElementById('change-password-cancel');
+
+    if (openBtn && modal) {
+      openBtn.addEventListener('click', () => modal.showModal());
+    }
+    const closeModal = () => modal && modal.close();
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+    // 2. Buka Modal Otomatis & Penanganan Logout Setelah 2 Detik
+    const flashFlag = document.getElementById('flash-message-flag');
+    const successAlert = document.querySelector('.profile-alert--success');
+
+    if (flashFlag && modal) {
+      modal.showModal();
+
+      if (successAlert) {
+        // Tampilkan pesan sukses selama 2 detik lalu logout
+        setTimeout(() => {
+          window.location.href = "{{ url_for('auth.logout') }}";
+        }, 2000);
+      }
+    }
+
+    // 3. Fitur Mata Toggle Password
+    document.querySelectorAll('.toggle-pwd-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-target');
+        const input = document.getElementById(targetId);
+        if (!input) return;
+
+        const isPassword = input.type === 'password';
+        input.type = isPassword ? 'text' : 'password';
+
+        const eyeIcon = btn.querySelector('.icon-eye');
+        const eyeOffIcon = btn.querySelector('.icon-eye-off');
+        if (eyeIcon && eyeOffIcon) {
+          eyeIcon.style.display = isPassword ? 'none' : 'block';
+          eyeOffIcon.style.display = isPassword ? 'block' : 'none';
+        }
+      });
+    });
+  });
+</script>
 {% endblock %}
+
+  

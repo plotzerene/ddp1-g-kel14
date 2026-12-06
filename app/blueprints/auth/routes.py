@@ -1,11 +1,11 @@
-"""Cihuy means i been here (Deno)"""
+"""Halo guis :) (deno)"""
 
 from __future__ import annotations
 
 import re
 import sqlite3
-from flask import Blueprint, request, jsonify, session, redirect, url_for, current_app
-from werkzeug.security import generate_password_hash
+from flask import Blueprint, flash, request, jsonify, session, redirect, url_for, current_app
+from werkzeug.security import check_password_hash, generate_password_hash
 from engines.auth_engine import AuthManager, AuthError, User
 
 from ...shared_state import set_current_user, AUTH_SESSION_KEY
@@ -399,3 +399,66 @@ def logout():
     if request.is_json or request.headers.get("Accept") == "application/json":
         return jsonify({"status": "success", "message": "Logout berhasil."}), 200
     return redirect(url_for("landing.index"))
+
+@auth_bp.route("/change-password", methods=["POST"])
+def change_password():
+    user_id = session.get("user_id") or (session.get("user") or {}).get("id")
+    target_url = request.referrer or url_for("checkout.profile", tab="account")
+
+    if not user_id:
+        flash("Anda harus login terlebih dahulu.", "error")
+        return redirect(target_url)
+
+    old_password = str(request.form.get("old_password") or "").strip()
+    new_password = str(request.form.get("new_password") or "").strip()
+    confirm_password = str(request.form.get("confirm_password") or "").strip()
+
+    if not old_password or not new_password or not confirm_password:
+        flash("Semua kolom wajib diisi.", "error")
+        return redirect(target_url)
+
+    if new_password != confirm_password:
+        flash("Konfirmasi kata sandi baru tidak cocok.", "error")
+        return redirect(target_url)
+
+    if len(new_password) < 6:
+        flash("Kata sandi baru minimal 6 karakter.", "error")
+        return redirect(target_url)
+
+    paths = _get_db_paths()
+    updated = False
+
+    for path in paths:
+        try:
+            conn = sqlite3.connect(path)
+            cursor = conn.cursor()
+
+            cursor.execute("PRAGMA table_info(users)")
+            cols = [c[1] for c in cursor.fetchall()]
+            pwd_col = "password_hash" if "password_hash" in cols else ("password" if "password" in cols else "password_hash")
+
+            cursor.execute(f"SELECT {pwd_col} FROM users WHERE id = ?", (user_id,))
+            row = cursor.fetchone()
+
+            if row and row[0]:
+                current_hash = row[0]
+                if not check_password_hash(current_hash, old_password):
+                    conn.close()
+                    flash("Kata sandi lama tidak sesuai.", "error")
+                    return redirect(target_url)
+
+                new_hash = generate_password_hash(new_password)
+                cursor.execute(f"UPDATE users SET {pwd_col} = ? WHERE id = ?", (new_hash, user_id))
+                conn.commit()
+                updated = True
+
+            conn.close()
+        except Exception:
+            pass
+
+    if updated:
+        flash("Kata sandi berhasil diperbarui! Mengalihkan ke halaman login...", "success")
+        return redirect(url_for("checkout.profile", tab="account"))
+    else:
+        flash("Gagal memperbarui kata sandi di database.", "error")
+        return redirect(target_url)
