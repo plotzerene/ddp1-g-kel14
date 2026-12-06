@@ -147,6 +147,37 @@ function boxPart(w, h, d, x, y, z, rotX = 0) {
   return geometry;
 }
 
+/**
+ * Sama seperti boxPart, tetapi membuang sisi tersembunyi (0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z)
+ * sebelum rotasi/translasi agar InstancedMesh hemat segitiga tanpa merusak siluet atau normal.
+ */
+function boxPartOpen(w, h, d, x, y, z, rotX = 0, omitFaces = []) {
+  const raw = new THREE.BoxGeometry(w, h, d);
+  const src = raw.toNonIndexed();
+  raw.dispose();
+  const omit = new Set(omitFaces);
+  const keptFaces = 6 - omit.size;
+  const posArr = new Float32Array(keptFaces * 18);
+  const normArr = new Float32Array(keptFaces * 18);
+  const srcPos = src.attributes.position.array;
+  const srcNorm = src.attributes.normal.array;
+  let dstOff = 0;
+  for (let f = 0; f < 6; f += 1) {
+    if (omit.has(f)) continue;
+    const srcOff = f * 18;
+    posArr.set(srcPos.subarray(srcOff, srcOff + 18), dstOff);
+    normArr.set(srcNorm.subarray(srcOff, srcOff + 18), dstOff);
+    dstOff += 18;
+  }
+  src.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  if (rotX) geometry.rotateX(rotX);
+  geometry.translate(x, y, z);
+  return geometry;
+}
+
 /** Skala kedalaman (z) kursi hall GLB, dipakai bersama oleh penempatan kursi dan manekin penonton. */
 const HALL_DEPTH_SCALE = 1.05;
 const MOTION_SCALE = 1.05;
@@ -4456,12 +4487,11 @@ export class PovScene {
   }
 
   _createStadiumSeatGeometry() {
-    const cushion = boxPart(0.46, 0.09, 0.42, 0.0, 0.40, 0.04);
-    const backrest = boxPart(0.46, 0.46, 0.08, 0.0, 0.62, -0.18, -0.16);
-    const legL = boxPart(0.05, 0.42, 0.34, -0.22, 0.21, -0.02);
-    const legR = boxPart(0.05, 0.42, 0.34, 0.22, 0.21, -0.02);
-    const baseFoot = boxPart(0.48, 0.04, 0.38, 0.0, 0.02, -0.02);
-    return mergeGeometries([cushion, backrest, legL, legR, baseFoot]);
+    // 28 tris/kursi (dari 60): buang sisi bawah tersembunyi & ganti kaki+alas 3-box jadi 1 pedestal 4-sisi.
+    const cushion = boxPartOpen(0.46, 0.09, 0.42, 0.0, 0.40, 0.04, 0, [3]);
+    const backrest = boxPartOpen(0.46, 0.46, 0.08, 0.0, 0.62, -0.18, -0.16, [3]);
+    const pedestal = boxPartOpen(0.34, 0.36, 0.28, 0.0, 0.18, -0.02, 0, [2, 3]);
+    return mergeGeometries([cushion, backrest, pedestal]);
   }
 
   _buildFullBowlPhysicalSeats(parent, targetSeatWorldPos) {
