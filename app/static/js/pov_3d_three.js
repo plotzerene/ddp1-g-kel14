@@ -775,6 +775,7 @@ export class PovScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    this.renderer.shadowMap.enabled = false;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.4, 1600.0);
@@ -3794,11 +3795,13 @@ export class PovScene {
 
   /** 3 lampu global ringan, tanpa bayangan: fill hemisfer + key + rim hangat. */
   _wayLights() {
-    const hemi = new THREE.HemisphereLight(0x9db8e8, 0x7a7068, 1.0);
+    const hemi = new THREE.HemisphereLight(0x9db8e8, 0x3a322c, 0.85);
     const key = new THREE.DirectionalLight(0xeef4ff, 1.15);
     key.position.set(140, 180, 110);
+    key.castShadow = false;
     const rim = new THREE.DirectionalLight(0xffd9b3, 0.45);
     rim.position.set(-130, 90, -120);
+    rim.castShadow = false;
     return [hemi, key, rim];
   }
 
@@ -4381,7 +4384,11 @@ export class PovScene {
     this.minimap = this.minimap || new MinimapRadar('spatialMinimap');
     if (exterior) exterior.add(searchlights.mesh);
     else this.wayGroup.add(searchlights.mesh);
-    this.wayGroup.add(root, skyMesh, ...this._wayLights());
+    if (this._wayLightRig) {
+      for (const light of this._wayLightRig) this.wayGroup.remove(light);
+    }
+    this._wayLightRig = this._wayLights();
+    this.wayGroup.add(root, skyMesh, ...this._wayLightRig);
     if (fullBowlSeats) interiorOnlyMeshes.push(fullBowlSeats.mesh);
     const zoneSpec = getGbkGeometrySpec();
     this._way = {

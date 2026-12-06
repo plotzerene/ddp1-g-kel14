@@ -608,7 +608,7 @@ html.dark .auth-member-avatar {
   position: absolute;
   right: 0;
   top: calc(100% + 10px);
-  z-index: var(--z-modal);
+  z-index: 1060;
   width: max-content;
   min-width: 280px;
   max-width: min(92vw, 360px);
@@ -784,23 +784,91 @@ html[data-theme="dark"] .profile-popover__ui-badge {
    Alpha 1 disengaja: popover berada di dalam .site-header yang sudah ber-backdrop-filter, jadi blur
    popover tidak menjangkau konten di luar kotak header dan alpha <1 membocorkan teks kartu di belakangnya. */
 .profile-popover.liquid-glass-modal {
-  border: 1px solid rgba(15, 23, 42, 0.10);
-  background: #FFFFFF;
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.10);
+  z-index: 1060;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
   color: #0F172A;
 }
 
 html[data-theme="dark"] .profile-popover.liquid-glass-modal,
 html.dark .profile-popover.liquid-glass-modal {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: #181A20;
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(24, 26, 32, 0.96);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
   color: #F8FAFC;
 }
 
 /* Header naik di atas kartu konten selama dropdown terbuka (popover hidup di dalam stacking context header). */
 .site-header:has(.profile-popover:not([hidden])) {
-  z-index: 90;
+  z-index: 1050;
+}
+
+/* Apple HIG pil profil netral (seragam di semua halaman, 0 border/glow cyan-teal di semua state). */
+.focus-user-pill {
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: rgba(120, 120, 128, 0.12);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: none;
+  color: #0F172A;
+  font-weight: 500;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+html[data-theme="dark"] .focus-user-pill,
+html.dark .focus-user-pill {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+  color: #F8FAFC;
+}
+
+.focus-user-pill:hover,
+.focus-user-pill:active,
+.focus-user-pill[aria-expanded="true"],
+.focus-user-pill.is-open {
+  background: rgba(120, 120, 128, 0.20);
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .focus-user-pill:hover,
+html[data-theme="dark"] .focus-user-pill:active,
+html[data-theme="dark"] .focus-user-pill[aria-expanded="true"],
+html[data-theme="dark"] .focus-user-pill.is-open,
+html.dark .focus-user-pill:hover,
+html.dark .focus-user-pill:active,
+html.dark .focus-user-pill[aria-expanded="true"],
+html.dark .focus-user-pill.is-open {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.focus-user-pill:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.focus-user-pill:focus-visible {
+  outline: 2px solid rgba(15, 23, 42, 0.28);
+  outline-offset: 2px;
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .focus-user-pill:focus-visible,
+html.dark .focus-user-pill:focus-visible {
+  outline-color: rgba(255, 255, 255, 0.35);
+  box-shadow: none;
+}
+
+.focus-user-pill__avatar {
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }

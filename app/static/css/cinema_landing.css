@@ -464,17 +464,21 @@ html[data-theme="light"] body.cinema-landing :is(.auth-member-avatar, .focus-use
 }
 
 html[data-theme="light"] body.cinema-landing .focus-user-pill {
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.10);
   background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
   color: #F8FAFC;
 }
 
-html[data-theme="light"] body.cinema-landing .focus-user-pill:is(:hover, [aria-expanded="true"]) {
-  background: rgba(255, 255, 255, 0.12);
+html[data-theme="light"] body.cinema-landing .focus-user-pill:is(:hover, :active, [aria-expanded="true"], .is-open) {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
 }
 
 html[data-theme="light"] body.cinema-landing .focus-user-pill:focus-visible {
-  outline-color: rgba(255, 255, 255, 0.55);
+  outline-color: rgba(255, 255, 255, 0.35);
+  box-shadow: none;
 }
 
 html[data-theme="light"] body.cinema-landing .focus-user-pill__chevron {
@@ -482,8 +486,10 @@ html[data-theme="light"] body.cinema-landing .focus-user-pill__chevron {
 }
 
 html[data-theme="light"] body.cinema-landing .profile-popover.liquid-glass-modal {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: #181A20;
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(24, 26, 32, 0.96);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
   color: #F8FAFC;
 }
