@@ -1937,17 +1937,26 @@ function initClusterSelector() {
 /* Timelapse Suasana Konser GBK                                               */
 /* •••••••••••• */
 const CONCERT_PHASE_WEATHER = {
-  open_gate: 'Cerah',
-  golden_hour: 'Gerimis Senja',
+  open_gate: 'Sore Cerah',
+  golden_hour: 'Senja Hangat',
   transition_rain: 'Hujan Deras',
-  peak_show: 'Malam Cerah',
+  peak_show: 'Suasana Konser',
+};
+
+const CONCERT_PHASE_ICON = {
+  open_gate: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  golden_hour: '<path d="M12 10V2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/>',
+  transition_rain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+  peak_show: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
 };
 
 function syncTimelapseWeatherBadge(phase) {
   const bar = $('concert-timelapse-bar');
   const textEl = $('timelapse-weather-text');
+  const iconEl = bar ? bar.querySelector('#timelapse-weather-badge svg') : null;
   if (bar) bar.dataset.phase = phase;
-  if (textEl) textEl.textContent = CONCERT_PHASE_WEATHER[phase] || 'Malam Cerah';
+  if (textEl) textEl.textContent = CONCERT_PHASE_WEATHER[phase] || 'Suasana Konser';
+  if (iconEl) iconEl.innerHTML = CONCERT_PHASE_ICON[phase] || CONCERT_PHASE_ICON.peak_show;
 }
 
 function initConcertTimelapse() {

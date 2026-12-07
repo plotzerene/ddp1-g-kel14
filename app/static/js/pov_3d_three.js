@@ -3368,26 +3368,31 @@ export class PovScene {
     const valid = ['open_gate', 'golden_hour', 'transition_rain', 'peak_show'].includes(phase) ? phase : 'peak_show';
     this.concertPhase = valid;
     const atmo = this.stadiumAtmo;
-    if (!atmo || !this.layout || this.layout.kind === 'cinema') return;
-    atmo.phase = valid;
+    if (!this.layout || this.layout.kind === 'cinema') return;
+    if (atmo) atmo.phase = valid;
 
     const presets = {
       open_gate: {
-        bg: 0xbae6fd,
-        fogColor: 0xcfe8ff,
+        bg: 0x8ecae6,
+        fogColor: 0xc8e4f8,
         fogDensity: 0.00055,
-        horizon: 0xdbeafe,
-        zenith: 0x38bdf8,
+        horizon: 0xe0f2fe,
+        zenith: 0x2b8cbe,
         starsVisible: false,
         ambientColor: 0xffffff,
         ambientInt: 1.15,
-        hemiSky: 0xe0f2fe,
-        hemiGround: 0x64748b,
-        hemiInt: 1.1,
+        hemiSky: 0xe8f6ff,
+        hemiGround: 0x7c8a99,
+        hemiInt: 1.45,
+        keyColor: 0xfff8eb,
+        keyInt: 1.55,
+        keyPos: [120, 210, 90],
+        rimColor: 0xdbeafe,
+        rimInt: 0.45,
         beamScale: 0,
         stageScale: 0,
         xyloGlow: 0,
-        crowdRatio: 0.12,
+        crowdRatio: 0.18,
         rainCount: 0,
         rainSpeed: 18.0,
         rainWindX: 1.5,
@@ -3396,44 +3401,54 @@ export class PovScene {
         rainSize: 13.0,
       },
       golden_hour: {
-        bg: 0xd97343,
-        fogColor: 0x8a3b20,
-        fogDensity: 0.00125,
-        horizon: 0xfb923c,
-        zenith: 0x4c1d95,
+        bg: 0xe07a47,
+        fogColor: 0xc97b4b,
+        fogDensity: 0.00105,
+        horizon: 0xff9f59,
+        zenith: 0x3b2f7a,
         starsVisible: false,
         ambientColor: 0xfed7aa,
-        ambientInt: 0.72,
-        hemiSky: 0xfdba74,
-        hemiGround: 0x27192d,
-        hemiInt: 0.85,
-        beamScale: 0.30,
+        ambientInt: 0.78,
+        hemiSky: 0xffc085,
+        hemiGround: 0x3b2633,
+        hemiInt: 1.08,
+        keyColor: 0xffae66,
+        keyInt: 1.38,
+        keyPos: [-180, 62, -90],
+        rimColor: 0x9b72cf,
+        rimInt: 0.50,
+        beamScale: 0.35,
         stageScale: 0.45,
-        xyloGlow: 0.22,
-        crowdRatio: 0.55,
-        rainCount: 1200,
+        xyloGlow: 0.25,
+        crowdRatio: 0.50,
+        rainCount: 0,
         rainSpeed: 18.0,
-        rainWindX: 2.2,
-        rainOpacity: 0.36,
-        rainColor: 0xffedd5,
+        rainWindX: 1.5,
+        rainOpacity: 0.0,
+        rainColor: 0xcbd5e1,
         rainSize: 13.0,
       },
       transition_rain: {
-        bg: 0x162033,
-        fogColor: 0x1e293b,
-        fogDensity: 0.00215,
-        horizon: 0x334155,
-        zenith: 0x0b1120,
+        bg: 0x1e293b,
+        fogColor: 0x2a384c,
+        fogDensity: 0.0024,
+        horizon: 0x3b4a5e,
+        zenith: 0x131c2b,
         starsVisible: false,
         ambientColor: 0x94a3b8,
         ambientInt: 0.44,
-        hemiSky: 0x475569,
-        hemiGround: 0x0f172a,
-        hemiInt: 0.62,
-        beamScale: 0.62,
+        hemiSky: 0x64748b,
+        hemiGround: 0x182232,
+        hemiInt: 0.68,
+        keyColor: 0x94a3b8,
+        keyInt: 0.78,
+        keyPos: [140, 180, 110],
+        rimColor: 0x7dd3fc,
+        rimInt: 0.42,
+        beamScale: 0.65,
         stageScale: 0.72,
-        xyloGlow: 0.58,
-        crowdRatio: 0.84,
+        xyloGlow: 0.55,
+        crowdRatio: 0.80,
         rainCount: 3000,
         rainSpeed: 32.0,
         rainWindX: 5.5,
@@ -3443,16 +3458,21 @@ export class PovScene {
       },
       peak_show: {
         bg: 0x03040a,
-        fogColor: 0x060817,
-        fogDensity: 0.0013,
-        horizon: 0x151c40,
-        zenith: 0x02030a,
+        fogColor: 0x0B1020,
+        fogDensity: 0.0012,
+        horizon: 0x0c1328,
+        zenith: 0x03040a,
         starsVisible: true,
         ambientColor: 0x8fa2ff,
         ambientInt: 0.3,
-        hemiSky: 0x2b3a7a,
-        hemiGround: 0x05060a,
-        hemiInt: 0.5,
+        hemiSky: 0x9db8e8,
+        hemiGround: 0x3a322c,
+        hemiInt: 0.85,
+        keyColor: 0xeef4ff,
+        keyInt: 1.15,
+        keyPos: [140, 180, 110],
+        rimColor: 0xffd9b3,
+        rimInt: 0.45,
         beamScale: 1.0,
         stageScale: 1.0,
         xyloGlow: 1.0,
@@ -3469,15 +3489,25 @@ export class PovScene {
     if (this._way && this.wayGroup.visible && !this.wayfinding) {
       this.scene.background = new THREE.Color(cfg.bg);
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
+      if (this._way.skyMesh?.material?.uniforms) {
+        const u = this._way.skyMesh.material.uniforms;
+        if (u.uTop) u.uTop.value.setHex(cfg.zenith);
+        if (u.uHorizon) u.uHorizon.value.setHex(cfg.horizon);
+        if (u.uStars) u.uStars.value = cfg.starsVisible ? 1.0 : 0.0;
+      }
       if (this._wayLightRig && this._wayLightRig.length >= 3) {
         const [hemi, keyLight, rimLight] = this._wayLightRig;
         hemi.color.setHex(cfg.hemiSky);
         hemi.groundColor.setHex(cfg.hemiGround);
-        hemi.intensity = valid === 'open_gate' ? 1.35 : (valid === 'golden_hour' ? 1.05 : (valid === 'transition_rain' ? 0.72 : 0.85));
-        keyLight.color.setHex(valid === 'golden_hour' ? 0xffd2a6 : 0xeef4ff);
-        keyLight.intensity = valid === 'open_gate' ? 1.45 : (valid === 'golden_hour' ? 1.25 : (valid === 'transition_rain' ? 0.85 : 1.15));
-        rimLight.intensity = valid === 'open_gate' ? 0.35 : 0.45;
+        hemi.intensity = cfg.hemiInt;
+        keyLight.color.setHex(cfg.keyColor);
+        keyLight.intensity = cfg.keyInt;
+        keyLight.position.set(cfg.keyPos[0], cfg.keyPos[1], cfg.keyPos[2]);
+        rimLight.color.setHex(cfg.rimColor);
+        rimLight.intensity = cfg.rimInt;
       }
+      this._wayStageScale = cfg.stageScale;
+      this._wayBeamScale = cfg.beamScale;
       if (this._way.stageLights) {
         const fx = this._way.stageLights;
         const showStage = cfg.stageScale > 0.01;
@@ -3490,8 +3520,22 @@ export class PovScene {
       if (this._way.searchlights?.mesh) {
         this._way.searchlights.mesh.visible = cfg.beamScale > 0.01;
       }
+      if (this._way.rain?.mesh) {
+        this._way.rain.mesh.visible = valid === 'transition_rain';
+      }
+      if (this._way.crowd?.mesh) {
+        const activeCount = Math.max(0, Math.min(this._way.crowd.maxCount, Math.round(this._way.crowd.maxCount * cfg.crowdRatio)));
+        this._way.crowd.mesh.visible = activeCount > 0;
+        this._way.crowd.mesh.count = activeCount;
+        if (this._way.crowdXylo?.points) {
+          this._way.crowdXylo.points.visible = cfg.xyloGlow > 0.01 && activeCount > 0;
+          this._way.crowdXylo.geometry.setDrawRange(0, activeCount);
+          this._way.crowdXylo.uniforms.uGlow.value = cfg.xyloGlow;
+        }
+      }
       return;
     }
+    if (!atmo) return;
     this.scene.background = new THREE.Color(cfg.bg);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
     const posAttr = atmo.skyGeometry.attributes.position;
@@ -3939,8 +3983,54 @@ export class PovScene {
       this.scene.background = new THREE.Color(0x03040a);
       this.scene.fog = new THREE.FogExp2(0x0B1020, 0.0012);
       this.scene.environment = this._getWayNightEnvMap();
+      if (this._way?.skyMesh?.material?.uniforms) {
+        const u = this._way.skyMesh.material.uniforms;
+        if (u.uTop) u.uTop.value.setHex(0x03040a);
+        if (u.uHorizon) u.uHorizon.value.setHex(0x0c1328);
+        if (u.uStars) u.uStars.value = 1.0;
+      }
+      if (this._wayLightRig && this._wayLightRig.length >= 3) {
+        const [hemi, keyLight, rimLight] = this._wayLightRig;
+        hemi.color.setHex(0x9db8e8);
+        hemi.groundColor.setHex(0x3a322c);
+        hemi.intensity = 0.85;
+        keyLight.color.setHex(0xeef4ff);
+        keyLight.intensity = 1.15;
+        keyLight.position.set(140, 180, 110);
+        rimLight.color.setHex(0xffd9b3);
+        rimLight.intensity = 0.45;
+      }
+      this._wayStageScale = 1.0;
+      this._wayBeamScale = 1.0;
+      if (this._way?.rain?.mesh) this._way.rain.mesh.visible = false;
+      if (this._way?.crowd?.mesh) this._way.crowd.mesh.visible = false;
+      if (this._way?.crowdXylo?.points) this._way.crowdXylo.points.visible = false;
     }
     return ok;
+  }
+
+  getTimelapseState() {
+    const way = this._way;
+    const skyU = way?.skyMesh?.material?.uniforms;
+    return {
+      phase: this.concertPhase || 'peak_show',
+      wayActive: Boolean(way && this.wayGroup.visible),
+      wayfinding: Boolean(this.wayfinding),
+      bgHex: this.scene.background && this.scene.background.getHexString ? `#${this.scene.background.getHexString()}` : null,
+      skyTopHex: skyU?.uTop?.value ? `#${skyU.uTop.value.getHexString()}` : null,
+      skyHorizonHex: skyU?.uHorizon?.value ? `#${skyU.uHorizon.value.getHexString()}` : null,
+      skyStars: skyU?.uStars ? skyU.uStars.value : null,
+      fogHex: this.scene.fog?.color ? `#${this.scene.fog.color.getHexString()}` : null,
+      fogDensity: this.scene.fog?.density ?? null,
+      rainVisible: Boolean(way?.rain?.mesh?.visible),
+      crowdVisible: Boolean(way?.crowd?.mesh?.visible),
+      crowdCount: way?.crowd?.mesh?.visible ? way.crowd.mesh.count : 0,
+      crowdMax: way?.crowd?.maxCount ?? 0,
+      xyloVisible: Boolean(way?.crowdXylo?.points?.visible),
+      physicalSeatsRenderedCount: way?.physicalSeatsRenderedCount ?? 0,
+      drawCalls: this.renderer?.info?.render?.calls ?? 0,
+      triangles: this.renderer?.info?.render?.triangles ?? 0,
+    };
   }
 
   getWayfindingRoute() {
@@ -4019,6 +4109,7 @@ export class PovScene {
       uniforms: {
         uTop: { value: new THREE.Color(0x03040a) },
         uHorizon: { value: new THREE.Color(0x0c1328) },
+        uStars: { value: 1.0 },
       },
       vertexShader: /* glsl */`
         #include <common>
@@ -4034,6 +4125,7 @@ export class PovScene {
         #include <logdepthbuf_pars_fragment>
         uniform vec3 uTop;
         uniform vec3 uHorizon;
+        uniform float uStars;
         varying vec3 vDir;
         float hash31(vec3 p) {
           p = fract(p * vec3(443.897, 441.423, 437.195));
@@ -4046,7 +4138,7 @@ export class PovScene {
           vec3 cell = floor(vDir * 240.0);
           float rnd = hash31(cell);
           float star = smoothstep(0.9965, 0.9998, rnd) * smoothstep(0.08, 0.35, vDir.y);
-          col += vec3(0.75, 0.84, 1.0) * star * 0.85;
+          col += vec3(0.75, 0.84, 1.0) * star * 0.85 * uStars;
           gl_FragColor = vec4(col, 1.0);
           #include <logdepthbuf_fragment>
           #include <colorspace_fragment>
@@ -4586,6 +4678,8 @@ export class PovScene {
 
     const skyMesh = this._buildWaySky();
     const xylo = null; // Partikel Xylobands dinonaktifkan total pada mode wayfinding
+    const rain = this._buildWayRain();
+    const crowdPack = interior ? this._buildWayCrowd(interior, fullBowlSeats) : null;
     const searchlights = this._buildWaySearchlights();
     const stageLights = interior ? this._buildWayPreviewStageFX(interior) : null;
     this.minimap = this.minimap || new MinimapRadar('spatialMinimap');
@@ -4595,8 +4689,10 @@ export class PovScene {
       for (const light of this._wayLightRig) this.wayGroup.remove(light);
     }
     this._wayLightRig = this._wayLights();
-    this.wayGroup.add(root, skyMesh, ...this._wayLightRig);
+    this.wayGroup.add(root, skyMesh, rain.mesh, ...this._wayLightRig);
     if (fullBowlSeats) interiorOnlyMeshes.push(fullBowlSeats.mesh);
+    if (crowdPack?.crowd?.mesh) interiorOnlyMeshes.push(crowdPack.crowd.mesh);
+    if (crowdPack?.crowdXylo?.points) interiorOnlyMeshes.push(crowdPack.crowdXylo.points);
     const zoneSpec = getGbkGeometrySpec();
     this._way = {
       router,
@@ -4616,6 +4712,9 @@ export class PovScene {
       physicalSeatsRenderedCount: fullBowlSeats ? fullBowlSeats.mesh.count : 0,
       skyMesh,
       xylo,
+      rain,
+      crowd: crowdPack ? crowdPack.crowd : null,
+      crowdXylo: crowdPack ? crowdPack.crowdXylo : null,
       searchlights,
       stageLights,
       ledAnim,
@@ -5017,6 +5116,258 @@ export class PovScene {
     }
     this._animateWay(0, 0.016);
     return route;
+  }
+
+  /** Hujan 3D ringan (1 draw call LineSegments GPU-driven, 0 alokasi/frame, aktif hanya saat Transition Rain). */
+  _buildWayRain() {
+    const RAIN_COUNT = 2200;
+    const rand = mulberry32(19002026);
+    const positions = new Float32Array(RAIN_COUNT * 2 * 3);
+    const speeds = new Float32Array(RAIN_COUNT * 2);
+    const ends = new Float32Array(RAIN_COUNT * 2);
+    for (let i = 0; i < RAIN_COUNT; i += 1) {
+      const rx = (rand() - 0.5) * 110.0;
+      const ry = rand() * 65.0;
+      const rz = (rand() - 0.5) * 110.0;
+      const spd = 0.85 + rand() * 0.5;
+      const v0 = i * 2;
+      const v1 = v0 + 1;
+      positions[v0 * 3] = rx;
+      positions[v0 * 3 + 1] = ry;
+      positions[v0 * 3 + 2] = rz;
+      positions[v1 * 3] = rx;
+      positions[v1 * 3 + 1] = ry;
+      positions[v1 * 3 + 2] = rz;
+      speeds[v0] = spd;
+      speeds[v1] = spd;
+      ends[v0] = 0.0;
+      ends[v1] = 1.0;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    geometry.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
+    const uniforms = {
+      uTime: { value: 0 },
+      uSpeed: { value: 36.0 },
+      uWindX: { value: 5.5 },
+      uOpacity: { value: 0.52 },
+      uColor: { value: new THREE.Color(0xcbd5e1) },
+      uCamPos: { value: new THREE.Vector3() },
+    };
+    const material = new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      fog: false,
+      vertexShader: /* glsl */`
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        uniform float uTime;
+        uniform float uSpeed;
+        uniform float uWindX;
+        uniform vec3 uCamPos;
+        attribute float aSpeed;
+        attribute float aEnd;
+        varying float vAlpha;
+        void main() {
+          float wx = mod(position.x - uCamPos.x + uTime * uWindX + 55.0, 110.0) - 55.0 + uCamPos.x;
+          float wz = mod(position.z - uCamPos.z + 55.0, 110.0) - 55.0 + uCamPos.z;
+          float wy = mod(position.y - uTime * uSpeed * aSpeed, 65.0);
+          vec3 p = vec3(wx, wy, wz) + vec3(-uWindX * 0.06, -1.55, 0.0) * aEnd;
+          vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <logdepthbuf_vertex>
+          float dist = max(1.0, -mvPosition.z);
+          vAlpha = (1.0 - smoothstep(18.0, 54.0, dist)) * mix(0.45, 1.0, aEnd);
+        }`,
+      fragmentShader: /* glsl */`
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying float vAlpha;
+        void main() {
+          float a = uOpacity * vAlpha;
+          if (a < 0.02) discard;
+          gl_FragColor = vec4(uColor, a);
+          #include <logdepthbuf_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    const mesh = new THREE.LineSegments(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.renderOrder = 3;
+    return { mesh, uniforms };
+  }
+
+  /** Penonton progresif (1 draw call InstancedMesh + 1 draw call Xylobands) tanpa mengubah 30.247 kursi fisik. */
+  _buildWayCrowd(parent, fullBowlSeats) {
+    const rand = mulberry32(202607);
+    const items = [];
+    const palette = [0x1e293b, 0x334155, 0x0f172a, 0x475569, 0x3b2f4a, 0x1e3a5f, 0x4c1d3d, 0x263238];
+
+    if (fullBowlSeats?.seatPositions) {
+      const sp = fullBowlSeats.seatPositions;
+      const totalSeats = Math.floor(sp.length / 3);
+      const step = Math.max(1, Math.floor(totalSeats / 4500));
+      for (let i = 0; i < totalSeats; i += step) {
+        const x = sp[i * 3];
+        const y = sp[i * 3 + 1] + 0.34;
+        const z = sp[i * 3 + 2];
+        const yaw = Math.atan2(-x, -z);
+        const col = palette[Math.floor(rand() * palette.length)];
+        items.push([x, y, z, yaw, col, 0.86 + rand() * 0.22]);
+      }
+    }
+
+    let floorAdded = 0;
+    let guard = 0;
+    while (floorAdded < 1500 && guard < 12000) {
+      guard += 1;
+      const u = rand() * 2 - 1;
+      const v = rand() * 2 - 1;
+      if (u * u + v * v > 1) continue;
+      const x = u * 35.0;
+      const z = v * 46.0 + 4.0;
+      if (z < -28.0) continue;
+      if (Math.abs(x) < 5.2 && z < 8.0) continue;
+      const yaw = Math.atan2(-x, -45.0 - z);
+      const col = palette[Math.floor(rand() * palette.length)];
+      items.push([x, 0.05, z, yaw, col, 0.92 + rand() * 0.18]);
+      floorAdded += 1;
+    }
+
+    // Fisher-Yates deterministik agar perubahan `.count` mengisi tribun & lantai secara natural
+    for (let i = items.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = items[i];
+      items[i] = items[j];
+      items[j] = tmp;
+    }
+
+    const maxCount = items.length;
+    if (!maxCount) return null;
+
+    const torso = new THREE.BoxGeometry(0.42, 0.62, 0.24);
+    torso.translate(0, 0.31, 0);
+    const head = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    head.translate(0, 0.76, 0);
+    const parts = [torso, head];
+    const posArr = [];
+    const normArr = [];
+    for (const g of parts) {
+      const nonIdx = g.index ? g.toNonIndexed() : g;
+      const p = nonIdx.attributes.position.array;
+      const n = nonIdx.attributes.normal.array;
+      for (let k = 0; k < p.length; k += 1) {
+        posArr.push(p[k]);
+        normArr.push(n[k]);
+      }
+      if (nonIdx !== g) nonIdx.dispose();
+      g.dispose();
+    }
+    const crowdGeom = new THREE.BufferGeometry();
+    crowdGeom.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    crowdGeom.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+
+    const crowdMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.04,
+    });
+    const mesh = new THREE.InstancedMesh(crowdGeom, crowdMat, maxCount);
+    mesh.name = 'GBK_Timelapse_Crowd';
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+
+    const xyloPos = new Float32Array(maxCount * 3);
+    const xyloSeed = new Float32Array(maxCount);
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const col = new THREE.Color();
+
+    for (let i = 0; i < maxCount; i += 1) {
+      const [x, y, z, yaw, hex, scaleY] = items[i];
+      pos.set(x, y, z);
+      quat.setFromAxisAngle(up, yaw);
+      scl.set(1, scaleY, 1);
+      m.compose(pos, quat, scl);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, col.setHex(hex));
+      xyloPos[i * 3] = x;
+      xyloPos[i * 3 + 1] = y + 0.92 * scaleY;
+      xyloPos[i * 3 + 2] = z;
+      xyloSeed[i] = rand();
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    parent.add(mesh);
+
+    const xyloGeom = new THREE.BufferGeometry();
+    xyloGeom.setAttribute('position', new THREE.BufferAttribute(xyloPos, 3));
+    xyloGeom.setAttribute('aSeed', new THREE.BufferAttribute(xyloSeed, 1));
+    const xyloUniforms = {
+      uTime: { value: 0 },
+      uGlow: { value: 0 },
+    };
+    const xyloMat = new THREE.ShaderMaterial({
+      uniforms: xyloUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+      vertexShader: /* glsl */`
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        uniform float uTime;
+        attribute float aSeed;
+        varying float vTwinkle;
+        varying float vHue;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <logdepthbuf_vertex>
+          float dist = max(6.0, -mvPosition.z);
+          gl_PointSize = clamp(24.0 / dist, 1.6, 5.2);
+          vTwinkle = 0.55 + 0.45 * sin(uTime * (2.2 + aSeed * 3.0) + aSeed * 18.85);
+          vHue = aSeed;
+        }`,
+      fragmentShader: /* glsl */`
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform float uGlow;
+        varying float vTwinkle;
+        varying float vHue;
+        void main() {
+          float d = length(gl_PointCoord - vec2(0.5));
+          if (d > 0.5) discard;
+          vec3 c1 = vec3(0.38, 0.78, 1.0);
+          vec3 c2 = vec3(0.88, 0.45, 1.0);
+          vec3 c3 = vec3(1.0, 0.84, 0.35);
+          vec3 col = vHue < 0.33 ? c1 : (vHue < 0.66 ? c2 : c3);
+          float alpha = (1.0 - d * 2.0) * vTwinkle * uGlow * 0.85;
+          gl_FragColor = vec4(col, alpha);
+          #include <logdepthbuf_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    const points = new THREE.Points(xyloGeom, xyloMat);
+    points.name = 'GBK_Timelapse_Xylobands';
+    points.frustumCulled = false;
+    points.visible = false;
+    points.renderOrder = 2;
+    parent.add(points);
+
+    return {
+      crowd: { mesh, maxCount },
+      crowdXylo: { points, geometry: xyloGeom, uniforms: xyloUniforms },
+    };
   }
 
   /** Empat sorot lampu langit konser (Sky-Trackers) di perimeter taman luar terpadu dalam spektrum konser tunggal. */
@@ -5644,16 +5995,20 @@ export class PovScene {
       }
       fx.mesh.instanceMatrix.needsUpdate = true;
       if (fx.mesh.instanceColor) fx.mesh.instanceColor.needsUpdate = true;
-      fx.mesh.material.opacity = 0.15 + 0.05 * mediaLuma;
+      const beamScale = this._wayBeamScale ?? 1.0;
+      const stageScale = this._wayStageScale ?? 1.0;
+      fx.mesh.material.opacity = (0.15 + 0.05 * mediaLuma) * beamScale;
 
       const lightMix = 0.5 + 0.5 * Math.sin(motion * 0.25);
       if (fx.stageLight) {
         fx.stageLight.color.copy(pal[1]).lerp(pal[0], lightMix * 0.45);
-        fx.stageLight.intensity = 42 + 40 * mediaLuma;
+        fx.stageLight.intensity = (42 + 40 * mediaLuma) * stageScale;
       }
       if (fx.washL && fx.washR) {
         fx.washL.color.copy(pal[0]).lerp(pal[1], lightMix * 0.35);
         fx.washR.color.copy(pal[2]).lerp(pal[0], (1 - lightMix) * 0.25);
+        fx.washL.intensity = 40 * stageScale;
+        fx.washR.intensity = 40 * stageScale;
       }
 
       const lPos = fx.laserPositions;
@@ -5673,6 +6028,13 @@ export class PovScene {
       fx.laserGeometry.attributes.position.needsUpdate = true;
       fx.laserMaterial.opacity = 0.22 + 0.20 * mediaEnergy;
       fx.laserMaterial.color.copy(fx.laserBaseColor).lerp(pal[1], 0.30 * lightMix);
+    }
+    if (way.rain?.mesh?.visible) {
+      way.rain.uniforms.uTime.value = this.reducedMotion ? time * 0.2 : time;
+      way.rain.uniforms.uCamPos.value.copy(this.camera.position);
+    }
+    if (way.crowdXylo?.points?.visible) {
+      way.crowdXylo.uniforms.uTime.value = this.reducedMotion ? 0 : time;
     }
     if (way.ledScreens && way.ledScreens.length) {
       const hasLiveVideo = Boolean(this.media && !this.media.usingFallback && this.media.video && this.media.video.readyState >= 2);

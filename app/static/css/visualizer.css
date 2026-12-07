@@ -4296,6 +4296,22 @@ body.is-theater-open #reco-bar { display: none !important; }
   flex-shrink: 0;
 }
 
+.concert-timelapse-bar[data-phase="open_gate"] .concert-timelapse__weather svg {
+  color: #F59E0B;
+}
+
+.concert-timelapse-bar[data-phase="golden_hour"] .concert-timelapse__weather svg {
+  color: #FB923C;
+}
+
+.concert-timelapse-bar[data-phase="transition_rain"] .concert-timelapse__weather svg {
+  color: #38BDF8;
+}
+
+.concert-timelapse-bar[data-phase="peak_show"] .concert-timelapse__weather svg {
+  color: #38BDF8;
+}
+
 .concert-timelapse__pills {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5139,7 +5155,8 @@ body.is-wayfinding-mode .theater-chips {
 }
 
 .wayfinding-back {
-  position: static;
+  position: relative;
+  isolation: isolate;
   margin-left: auto;
   flex-shrink: 0;
   pointer-events: auto;
