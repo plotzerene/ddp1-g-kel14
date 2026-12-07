@@ -80,7 +80,8 @@
       data-auth-gate="{{ 'required' if (not is_authenticated and current_step == 'checkout') else 'open' }}"
       data-user-name="{{ current_user.name if current_user else '' }}"
       data-user-email="{{ current_user.email if current_user else '' }}"
-      data-user-ui="{{ '1' if (current_user and current_user.is_ui_student) else '0' }}">
+      data-user-ui="{{ '1' if (current_user and current_user.is_ui_student) else '0' }}"
+      data-user-city="{{ user_city or '' }}">
   {% include "_icons.html" %}
   <a class="skip-link" href="#konten">Lompat ke konten utama</a>
 
@@ -117,9 +118,9 @@
               <option value="JABODETABEK">JABODETABEK</option>
               <option value="BANDUNG">BANDUNG</option>
               <option value="SURABAYA">SURABAYA</option>
+              <option value="MALANG">MALANG</option>
               <option value="YOGYAKARTA">YOGYAKARTA</option>
-              <option value="BALI">BALI</option>
-              <option value="MEDAN">MEDAN</option>
+              <option value="MAKASSAR">MAKASSAR</option>
             </select>
           </label>
           <button type="button" class="nav-location-sheet-btn" data-open-location-sheet aria-label="Atur wilayah lokasi" title="Atur Wilayah Lokasi">
@@ -385,12 +386,12 @@
         </div>
         <div class="location-sheet__grid" role="radiogroup" aria-label="Pilih kota">
           {% for code, desc in [
-            ('JABODETABEK', 'Jakarta · Bogor · Depok · Tangerang · Bekasi'),
-            ('BANDUNG', 'Kota Bandung & sekitarnya'),
-            ('SURABAYA', 'Kota Surabaya & Sidoarjo'),
-            ('YOGYAKARTA', 'DIY & Sleman'),
-            ('BALI', 'Denpasar · Badung · Gianyar'),
-            ('MEDAN', 'Kota Medan & Deli Serdang'),
+            ('JABODETABEK', 'Jakarta · Depok · Tangerang · BSD'),
+            ('BANDUNG', 'Cihampelas · Gatot Subroto · Sukajadi'),
+            ('SURABAYA', 'Tunjungan · Pakuwon · Ciputra World'),
+            ('MALANG', 'Araya · Dieng · Klojen'),
+            ('YOGYAKARTA', 'Ambarrukmo · Urip Sumoharjo'),
+            ('MAKASSAR', 'Panakkukang · Metro Tanjung Bunga'),
           ] %}
           <button type="button" class="location-choice{% if loop.first %} is-selected{% endif %}" data-location-choice="{{ code }}">
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-pin"/></svg>

@@ -13,7 +13,10 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, render_template, request, url_for
 
-from ...shared_state import EVENTS, OFFICIAL_MERCH_CATALOG, Cart, MerchCart, price_for_film_venue
+from ...shared_state import EVENTS, OFFICIAL_MERCH_CATALOG, Cart, MerchCart, current_user, get_event, price_for_film_venue
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id, load_catalog, resolve_poster_url
+from engines.preferences_store import get_preferences
+from engines.recommender_engine import recommend_movies
 
 landing_bp = Blueprint("landing", __name__, template_folder="templates")
 CATALOG_PATH = Path(__file__).resolve().parents[3] / "movies_catalog.json"
@@ -35,10 +38,8 @@ FOOD_HIGHLIGHTS = (
 )
 
 
-@lru_cache(maxsize=1)
 def _catalog_by_id() -> dict[str, dict]:
-    data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    return {movie["id"]: movie for movie in data.get("movies", [])}
+    return load_catalog_by_id()
 
 
 def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False) -> dict:
@@ -66,7 +67,8 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
     meta = catalog.get(event.event_id, {})
     raw_age = str(meta.get("age_rating", "13+"))
     badge = "SU" if raw_age == "SU" else (raw_age if raw_age.startswith("R") else f"R{raw_age}")
-    genres = "/".join(meta.get("genres", [])[:2])
+    genres_list = list(meta.get("genres", []))
+    genres = "/".join(genres_list[:2])
     duration = meta.get("duration", "1h 50m")
     min_price = min(
         (price_for_film_venue(event.event_id, v) for v in event.venues),
@@ -87,7 +89,10 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
         "meta_line": f"2D \u2022 {duration} \u2022 {genres}" if genres else f"2D \u2022 {duration}",
         "detail_endpoint": "events.movie",
         "detail_slug": event.event_id,
-        "rating": meta.get("rating", 8.0),
+        "rating": round(float(meta.get("imdb_rating") or meta.get("rating") or 8.0), 1),
+        "year": meta.get("year") or "",
+        "genres_str": " ".join(g.lower() for g in genres_list),
+        "poster_src": resolve_poster_url(meta) if meta else "",
         "min_price": min_price,
         "status_badge": meta.get("status_badge", "Sedang Tayang"),
         "trailer_embed": trailer_embed,
@@ -105,6 +110,14 @@ QUICK_FILTER_CHIPS: tuple[tuple[str, str], ...] = (
     ("concert", "Konser Musik"),
     ("today", "Hari Ini"),
     ("tomorrow", "Besok"),
+    ("genre:sci-fi", "Sci-Fi"),
+    ("genre:action", "Action"),
+    ("genre:thriller", "Thriller"),
+    ("genre:drama", "Drama"),
+    ("genre:romance", "Romance"),
+    ("genre:horror", "Horror"),
+    ("genre:animation", "Animation"),
+    ("genre:comedy", "Comedy"),
 )
 
 
@@ -158,6 +171,36 @@ def index():
         else []
     )
 
+    # Tambahkan seluruh film baru dari katalog TMDB+OMDb (is_extra=True, muncul saat Lihat semua / cari / filter genre)
+    seen_eids = {c["event"].event_id for c in now_playing_cards}
+    for movie in load_catalog():
+        mid = movie.get("id")
+        if not mid or mid in seen_eids:
+            continue
+        dyn_ev = get_event(mid)
+        if dyn_ev is not None:
+            now_playing_cards.append(_card_from_event(dyn_ev, catalog, is_extra=True))
+            seen_eids.add(mid)
+
+    # Rekomendasi ML (Scikit-learn) untuk user yang sudah mengisi preferensi onboarding
+    user = current_user()
+    user_prefs = get_preferences(user.get("user_id") or user.get("id")) if user else None
+    has_ml_recs = bool(
+        user_prefs
+        and not user_prefs.get("onboarding_skipped")
+        and (user_prefs.get("liked_movie_ids") or user_prefs.get("favorite_genres"))
+    )
+    recommended_movies = (
+        recommend_movies(
+            liked_movie_ids=user_prefs.get("liked_movie_ids"),
+            favorite_genres=user_prefs.get("favorite_genres"),
+            age=user_prefs.get("age"),
+            limit=8,
+        )
+        if has_ml_recs
+        else []
+    )
+
     # Grid 5 kolom "Coming Soon" + tombol "Ingatkan Saya".
     coming_soon_order = (
         "zootopia-2",
@@ -183,6 +226,8 @@ def index():
         studios=STUDIOS,
         food_items=FOOD_HIGHLIGHTS,
         merch_catalog=OFFICIAL_MERCH_CATALOG,
+        recommended_movies=recommended_movies,
+        has_ml_recs=has_ml_recs,
     )
 
 

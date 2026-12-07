@@ -1,7 +1,6 @@
-# Satu-satunya dependensi pihak ketiga. Perhitungan 3D/akustik memakai modul
-# standar Python (math, dataclasses, abc, enum), jadi NumPy tidak diperlukan.
+# Dependensi inti web & rekomendasi film (Scikit-learn)
 Flask>=3.0,<4
-
-# Dependensi opsional-tapi-dipakai: membaca .env (GEMINI_API_KEY)
 python-dotenv>=1.0
 certifi
+requests>=2.31
+scikit-learn>=1.4

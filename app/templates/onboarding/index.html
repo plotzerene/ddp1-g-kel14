@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% set step = "onboarding" %}
+{% set body_class = "onboarding-page" %}
+{% block title %}Atur Selera Film{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/onboarding.css') }}">
+{% endblock %}
+
+{% block content %}
+{% set saved_age = existing_prefs.age if existing_prefs and existing_prefs.age else 20 %}
+{% set saved_city = existing_prefs.city if existing_prefs and existing_prefs.city else 'JABODETABEK' %}
+{% set saved_genres = existing_prefs.favorite_genres if existing_prefs else [] %}
+{% set saved_movies = existing_prefs.liked_movie_ids if existing_prefs else [] %}
+
+<section class="ob-shell" id="onboarding-app"
+         data-authenticated="{{ '1' if is_authenticated else '0' }}"
+         data-initial-age="{{ saved_age }}"
+         data-initial-city="{{ saved_city }}"
+         data-initial-genres='{{ saved_genres | tojson }}'
+         data-initial-movies='{{ saved_movies | tojson }}'>
+
+  <div class="ob-ambient" aria-hidden="true"></div>
+
+  <div class="container ob-container">
+    {# Header Progres Futuristik #}
+    <header class="ob-topbar liquid-glass">
+      <div class="ob-progress" role="tablist" aria-label="Langkah personalisasi">
+        <button type="button" class="ob-step-pill is-active" data-goto-step="1" role="tab" aria-selected="true">
+          <span class="ob-step-pill__num num">1</span>
+          <span class="ob-step-pill__label">Umur &amp; Kota</span>
+        </button>
+        <span class="ob-progress__line" aria-hidden="true"><i id="ob-line-1"></i></span>
+        <button type="button" class="ob-step-pill" data-goto-step="2" role="tab" aria-selected="false">
+          <span class="ob-step-pill__num num">2</span>
+          <span class="ob-step-pill__label">Genre Favorit</span>
+        </button>
+        <span class="ob-progress__line" aria-hidden="true"><i id="ob-line-2"></i></span>
+        <button type="button" class="ob-step-pill" data-goto-step="3" role="tab" aria-selected="false">
+          <span class="ob-step-pill__num num">3</span>
+          <span class="ob-step-pill__label">Dinding Film</span>
+        </button>
+      </div>
+
+      <button type="button" class="ob-skip-btn liquid-glass-pill" id="ob-skip-btn">
+        Lewati dulu
+      </button>
+    </header>
+
+    <p class="ob-feedback" id="ob-feedback" role="status" aria-live="polite" hidden></p>
+
+    {# LANGKAH 1: UMUR & KOTA XXI #}
+    <section class="ob-panel is-active" id="ob-step-1" data-step-panel="1" aria-labelledby="ob-title-1">
+      <div class="ob-head">
+        <span class="ob-eyebrow">LANGKAH 1 DARI 3</span>
+        <h1 id="ob-title-1">Mulai dari usia dan kotamu</h1>
+        <p class="ob-lead">Kami sesuaikan batas usia film serta jadwal Cinema XXI terdekat di kotamu.</p>
+      </div>
+
+      <div class="ob-card liquid-glass">
+        <div class="ob-age-row">
+          <div class="ob-age-copy">
+            <label for="ob-age-input" class="ob-label">Usia kamu</label>
+            <p class="ob-hint">Rentang 10 sampai 99 tahun untuk penyaringan klasifikasi usia.</p>
+          </div>
+          <div class="ob-age-control">
+            <button type="button" class="ob-stepper-btn liquid-glass-pill" id="ob-age-minus" aria-label="Kurangi usia">&minus;</button>
+            <input type="number" id="ob-age-input" class="ob-age-input num" min="10" max="99" value="{{ saved_age }}" inputmode="numeric" required>
+            <button type="button" class="ob-stepper-btn liquid-glass-pill" id="ob-age-plus" aria-label="Tambah usia">+</button>
+          </div>
+        </div>
+
+        <div class="ob-divider" aria-hidden="true"></div>
+
+        <div class="ob-city-block">
+          <span class="ob-label">Pilih kota Cinema XXI</span>
+          <div class="ob-city-grid" role="radiogroup" aria-label="Pilih kota Cinema XXI">
+            {% for city in cities %}
+            <button type="button"
+                    class="ob-city-card liquid-glass{% if city.code == saved_city %} is-selected{% endif %}"
+                    data-city-code="{{ city.code }}"
+                    role="radio"
+                    aria-checked="{{ 'true' if city.code == saved_city else 'false' }}">
+              <div class="ob-city-card__top">
+                <strong class="ob-city-card__name">{{ city.code }}</strong>
+                <span class="ob-city-card__count num">{{ city.count }} XXI</span>
+              </div>
+              <span class="ob-city-card__desc">{{ city.desc }}</span>
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="ob-actions">
+          <button type="button" class="btn ob-btn-primary liquid-glass-btn-primary" data-next-step="2">
+            Lanjut pilih genre &rarr;
+          </button>
+        </div>
+      </div>
+    </section>
+
+    {# LANGKAH 2: GENRE FAVORIT #}
+    <section class="ob-panel" id="ob-step-2" data-step-panel="2" aria-labelledby="ob-title-2" hidden>
+      <div class="ob-head">
+        <span class="ob-eyebrow">LANGKAH 2 DARI 3</span>
+        <h2 id="ob-title-2">Genre apa yang paling sering kamu tonton?</h2>
+        <p class="ob-lead">Pilih 1 sampai 5 genre. Pilihan ini jadi dasar bobot rekomendasi film kamu.</p>
+      </div>
+
+      <div class="ob-card liquid-glass">
+        <div class="ob-genre-grid" id="ob-genre-grid" role="group" aria-label="Daftar genre film">
+          {% for genre in genres %}
+          {% set is_checked = genre in saved_genres %}
+          <button type="button"
+                  class="ob-genre-chip liquid-glass-pill{% if is_checked %} is-selected{% endif %}"
+                  data-genre="{{ genre }}"
+                  aria-pressed="{{ 'true' if is_checked else 'false' }}">
+            <span class="ob-genre-chip__check" aria-hidden="true">&#10003;</span>
+            <span>{{ genre }}</span>
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="ob-actions ob-actions--split">
+          <button type="button" class="btn ob-btn-ghost liquid-glass-pill" data-prev-step="1">
+            &larr; Kembali
+          </button>
+          <button type="button" class="btn ob-btn-primary liquid-glass-btn-primary" id="ob-to-step-3" data-next-step="3">
+            Masuk ke Dinding Film &rarr;
+          </button>
+        </div>
+      </div>
+    </section>
+
+    {# LANGKAH 3: DINDING MUSEUM 2.5D MELENGKUNG CEKUNG (DESAIN #1) #}
+    <section class="ob-panel ob-panel--museum" id="ob-step-3" data-step-panel="3" aria-labelledby="ob-title-3" hidden>
+      <div class="ob-head ob-head--compact">
+        <span class="ob-eyebrow">LANGKAH 3 DARI 3 · GALERI 2.5D</span>
+        <h2 id="ob-title-3">Pilih 3 sampai 5 film yang kamu suka</h2>
+        <p class="ob-lead">Geser dinding melengkung ini dengan mouse, trackpad, sentuhan, atau tombol panah kiri dan kanan.</p>
+      </div>
+
+      <div class="museum-stage" id="museum-stage" tabindex="0" role="region" aria-label="Dinding film melengkung 2.5D">
+        <button type="button" class="museum-nav museum-nav--prev liquid-glass-pill" id="museum-prev" aria-label="Geser ke kiri">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+        </button>
+
+        <div class="museum-viewport" id="museum-viewport">
+          <div class="museum-track" id="museum-track">
+            {% for m in wall_movies %}
+            {% set is_liked = m.id in saved_movies %}
+            <article class="museum-card{% if is_liked %} is-selected{% endif %}"
+                     data-movie-id="{{ m.id }}"
+                     data-movie-title="{{ m.title }}"
+                     data-movie-poster="{{ m.poster_url }}"
+                     data-index="{{ loop.index0 }}"
+                     tabindex="0"
+                     role="button"
+                     aria-pressed="{{ 'true' if is_liked else 'false' }}"
+                     aria-label="Pilih {{ m.title }} ({{ m.year }}), rating IMDb {{ m.imdb_rating }}">
+              <div class="museum-card__frame">
+                <img class="museum-card__img"
+                     src="{{ m.poster_url }}"
+                     alt="Poster {{ m.title }}"
+                     width="220"
+                     height="330"
+                     draggable="false"
+                     onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+                <span class="museum-card__check" aria-hidden="true">&#10003;</span>
+                <div class="museum-card__scrim">
+                  <div class="museum-card__badges">
+                    <span class="museum-card__rating num">&#9733; {{ m.imdb_rating }}</span>
+                    <span class="museum-card__year num">{{ m.year }}</span>
+                  </div>
+                  <h3 class="museum-card__title">{{ m.title }}</h3>
+                  <p class="museum-card__genres">{{ m.genres | join(' · ') }}</p>
+                </div>
+              </div>
+            </article>
+            {% endfor %}
+          </div>
+        </div>
+
+        <button type="button" class="museum-nav museum-nav--next liquid-glass-pill" id="museum-next" aria-label="Geser ke kanan">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+        </button>
+      </div>
+
+      <div class="ob-museum-back-row">
+        <button type="button" class="btn ob-btn-ghost liquid-glass-pill" data-prev-step="2">
+          &larr; Ubah Genre
+        </button>
+      </div>
+    </section>
+  </div>
+
+  {# Floating Liquid Glass Dock untuk Langkah 3 #}
+  <div class="ob-dock-wrap" id="ob-dock-wrap" hidden>
+    <div class="ob-dock liquid-glass">
+      <div class="ob-dock__slots" id="ob-dock-slots" aria-label="Film terpilih"></div>
+      <div class="ob-dock__meta">
+        <strong class="ob-dock__counter num" id="ob-dock-counter">0/5 terpilih</strong>
+        <span class="ob-dock__hint" id="ob-dock-hint">Pilih minimal 3 film</span>
+      </div>
+      <button type="button" class="btn ob-btn-primary liquid-glass-btn-primary ob-dock__submit" id="ob-submit-btn" disabled>
+        Aktifkan Rekomendasi AI
+      </button>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/onboarding.js') }}" defer></script>
+{% endblock %}

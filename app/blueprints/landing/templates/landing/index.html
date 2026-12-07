@@ -31,9 +31,9 @@
                 <option value="JABODETABEK">JABODETABEK</option>
                 <option value="BANDUNG">BANDUNG</option>
                 <option value="SURABAYA">SURABAYA</option>
+                <option value="MALANG">MALANG</option>
                 <option value="YOGYAKARTA">YOGYAKARTA</option>
-                <option value="BALI">BALI</option>
-                <option value="MEDAN">MEDAN</option>
+                <option value="MAKASSAR">MAKASSAR</option>
               </select>
             </span>
           </label>
@@ -172,6 +172,64 @@
     </div>
   </section>
 
+  {# 3.5. REKOMENDASI UNTUKMU (Scikit-learn Content-Based Filtering) #}
+  <section class="catalog-section rec-section" id="rekomendasi-untukmu" aria-labelledby="rec-section-title">
+    <div class="container">
+      <div class="section-bar">
+        <div class="section-bar__left">
+          <h2 id="rec-section-title">Rekomendasi Untukmu</h2>
+          {% if has_ml_recs %}
+          <span class="rec-ai-badge liquid-glass-pill">AI Match · Scikit-learn</span>
+          {% endif %}
+        </div>
+        <a class="lihat-semua-link rec-edit-btn liquid-glass-pill" href="{{ url_for('onboarding.onboarding_page') }}">
+          {{ 'Ubah Selera' if has_ml_recs else 'Atur Selera Film' }} &rsaquo;
+        </a>
+      </div>
+
+      {% if has_ml_recs and recommended_movies %}
+      <ul class="rec-shelf" id="ml-recommendations-shelf">
+        {% for rec in recommended_movies %}
+        <li class="rec-card liquid-glass">
+          <a class="rec-card__media" href="{{ url_for('events.movie_detail', slug=rec.id) }}" aria-label="Detail {{ rec.title }}">
+            <img src="{{ rec.poster_url or poster_fallback_url }}" alt="Poster {{ rec.title }}" loading="lazy" width="220" height="330"
+                 onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+            <span class="rec-card__match num">{{ rec.match_score }}% Cocok</span>
+            <span class="rec-card__imdb num">&#9733; {{ rec.imdb_rating }}</span>
+          </a>
+          <div class="rec-card__body">
+            <h3 class="rec-card__title">
+              <a href="{{ url_for('events.movie_detail', slug=rec.id) }}">{{ rec.title }}</a>
+            </h3>
+            <p class="rec-card__reason">{{ rec.reason }}</p>
+            <div class="rec-card__meta">
+              <span class="age-badge age-badge--{{ 'teal' if rec.age_rating == 'SU' else 'gold' }}">{{ rec.age_rating }}</span>
+              <span class="rec-card__year num">{{ rec.year }}</span>
+              <span>{{ rec.genres[:2] | join(' · ') }}</span>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="rec-invite liquid-glass">
+        <div class="rec-invite__copy">
+          <h3>Dapatkan rekomendasi film yang pas dengan seleramu</h3>
+          <p>Pilih 3 film favorit di Dinding Museum 2.5D dan kami susun daftar tontonan khusus untukmu lengkap dengan jadwal Cinema XXI terdekat.</p>
+        </div>
+        <div class="rec-invite__actions">
+          {% if is_authenticated %}
+          <a class="btn liquid-glass-btn-primary" href="{{ url_for('onboarding.onboarding_page') }}">Atur Selera Film &rarr;</a>
+          {% else %}
+          <button type="button" class="btn liquid-glass-btn-primary" data-auth-open="login">Masuk &amp; Atur Selera</button>
+          <a class="btn liquid-glass-pill" href="{{ url_for('onboarding.onboarding_page') }}">Lihat Dinding 2.5D</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
   {# 4. SECTION "Lagi tayang" (GRID 5 KOLOM) #}
   <section class="catalog-section" id="lagi-tayang" aria-labelledby="now-playing-title">
     <div class="container">
@@ -193,7 +251,7 @@
           data-visible-count="{{ now_playing_cards | rejectattr('is_extra') | list | length }}">
         {% for item in now_playing_cards %}
         {% set ev = item.event %}
-        {% set poster = asset_url(ev.poster) %}
+        {% set poster = item.poster_src if item.poster_src else asset_url(ev.poster) %}
         {% set trailer = asset_url(ev.trailer) %}
         {% set detail_url = url_for('events.coldplay_overview') if item.is_concert
                               else url_for('events.movie_detail', slug=ev.event_id) %}
@@ -204,8 +262,9 @@
             data-kind="{{ item.kind }}"
             data-formats="{{ item.formats }}"
             data-days="{{ item.days }}"
+            data-genres="{{ item.genres_str | default('') }}"
             data-extra="{{ 'true' if item.is_extra else 'false' }}"
-            data-search="{{ (ev.title ~ ' ' ~ ev.meta ~ ' ' ~ item.meta_line) | lower }}">
+            data-search="{{ (ev.title ~ ' ' ~ ev.meta ~ ' ' ~ item.meta_line ~ ' ' ~ (item.genres_str | default(''))) | lower }}">
           <div class="poster-card__media">
             <a class="poster-card__cover-link" href="{{ detail_url }}" aria-label="Detail {{ ev.title }}">
               <img src="{{ poster or poster_fallback_url }}" alt="Poster {{ ev.title }}" loading="lazy" width="268" height="402"

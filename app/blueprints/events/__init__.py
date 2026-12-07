@@ -9,11 +9,13 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Blueprint, abort, redirect, render_template, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 
 from ...assets_sync import asset_url
-from ...shared_state import EVENTS, price_for_film_venue
+from ...shared_state import EVENTS, get_event, price_for_film_venue
 from ..visualizer.models import get_venue
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id, resolve_poster_url
+from engines.cinema_schedule_engine import XXI_CITIES, generate_cinema_schedules
 
 events_bp = Blueprint("events", __name__)
 
@@ -84,10 +86,8 @@ COLDPLAY_TOUR_STOPS: tuple[dict, ...] = (
 )
 
 
-@lru_cache(maxsize=1)
 def _catalog() -> dict[str, dict]:
-    data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    return {movie["id"]: movie for movie in data["movies"]}
+    return load_catalog_by_id()
 
 
 def _youtube_embed(embed_id: str | None) -> str:
@@ -473,38 +473,23 @@ STUDIO_FORMAT_LABELS: dict[str, str] = {
 }
 
 
-def _film_schedules(event, details: dict | None = None) -> tuple[list[dict], list[str], int]:
-    """Saring jadwal bioskop sesuai format studio dan tarif resmi film ini."""
-    allowed = set(event.venues)
+def _film_schedules(event, details: dict | None = None, date_str: str | None = None) -> tuple[list[dict], list[str], int]:
+    """Bangun jadwal Cinema XXI deterministik sesuai format studio dan tarif resmi film ini."""
     details = details or {}
     format_labels = details.get("format_labels") or {}
-    filtered: list[dict] = []
+    active_date = date_str or CINEMA_DATES[0]["id"]
+    filtered = generate_cinema_schedules(
+        event.event_id,
+        active_date,
+        allowed_venues=event.venues,
+        format_labels=format_labels,
+    )
     min_price: int | None = None
-    for cinema in CINEMA_SCHEDULES:
-        studios: list[dict] = []
+    for cinema in filtered:
         for st in cinema["studios"]:
-            vid = st["venue_id"]
-            if vid not in allowed:
-                continue
-            price = price_for_film_venue(event.event_id, vid, st["price"])
-            label = format_labels.get(vid, st["type"])
-            audio = st["audio"]
-            if "Dolby Atmos" in label:
-                audio = "Dolby Atmos"
-            min_price = price if min_price is None else min(min_price, price)
-            studios.append({
-                **st,
-                "type": label,
-                "audio": audio,
-                "price": price,
-            })
-        if not studios:
-            continue
-        filtered.append({
-            **cinema,
-            "studios": studios,
-            "formats_label": " • ".join(st["type"] for st in studios),
-        })
+            p = int(st["price"])
+            min_price = p if min_price is None else min(min_price, p)
+
     available_formats = [
         format_labels.get(v, STUDIO_FORMAT_LABELS[v])
         for v in event.venues
@@ -518,27 +503,62 @@ def _film_schedules(event, details: dict | None = None) -> tuple[list[dict], lis
     return filtered, available_formats, min_price
 
 
+@events_bp.get("/api/movies/<slug>/schedules")
+def api_movie_schedules(slug: str):
+    details = _catalog().get(slug)
+    event = get_event(slug)
+    if details is None or event is None or event.kind != "film":
+        return jsonify(ok=False, error="Film tidak ditemukan."), 404
+    date_str = request.args.get("date") or CINEMA_DATES[0]["id"]
+    city = request.args.get("city")
+    schedules = generate_cinema_schedules(
+        slug,
+        date_str,
+        allowed_venues=event.venues,
+        city_group=city if city and city.lower() != "all" else None,
+        format_labels=details.get("format_labels") or {},
+    )
+    return jsonify(ok=True, slug=slug, date=date_str, schedules=schedules)
+
+
 @events_bp.get("/movie/<slug>")
 @events_bp.get("/movie/<slug>", endpoint="movie_detail")
 def movie(slug: str):
     details = _catalog().get(slug)
-    event = EVENTS.get(slug)
+    event = get_event(slug)
     if details is None or event is None or event.kind != "film":
         abort(404)
     filtered_schedules, available_formats, min_price = _film_schedules(event, details)
+    prod = dict(MOVIE_PRODUCTION.get(slug, {}))
+    if not prod:
+        prod = {
+            "director": details.get("director") or "Sutradara Resmi",
+            "writer": details.get("director") or "",
+            "studio": details.get("studio_name") or "Studio Produksi Resmi",
+            "origin": details.get("origin") or "Internasional",
+            "cast": list(details.get("cast") or []),
+            "language": "Inggris / Indonesia",
+        }
+    else:
+        if not prod.get("director") and details.get("director"):
+            prod["director"] = details["director"]
+        if not prod.get("cast") and details.get("cast"):
+            prod["cast"] = list(details["cast"])
+
+    poster_resolved = resolve_poster_url(details)
     return render_template(
         "events/movie.html",
         movie=details,
-        production=MOVIE_PRODUCTION.get(slug, {}),
+        production=prod,
         dates=CINEMA_DATES,
         schedules=filtered_schedules,
-        cities=sorted({c["city"] for c in filtered_schedules}),
+        cities=list(XXI_CITIES),
         available_formats=available_formats,
         min_price=min_price,
         status_badge=details.get("status_badge", "Sedang Tayang di Bioskop"),
         is_coming_soon=details.get("status") == "coming_soon",
-        poster_url=asset_url(event.poster),
-        trailer_local=asset_url(event.trailer),
+        poster_url=poster_resolved or asset_url(event.poster),
+        trailer_local=asset_url(event.trailer) if event.trailer else None,
         trailer_embed=_youtube_embed(details.get("embed_id")),
         buy_url=url_for("visualizer.index", film=slug),
         studio_pov_url=f"/studio_pov/{slug}",

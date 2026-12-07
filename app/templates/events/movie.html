@@ -65,10 +65,15 @@
       </header>
 
       <div class="movie-badges-row">
-        {% if movie.rating %}
+        {% if movie.imdb_rating or movie.rating %}
         <span class="meta-badge meta-badge-rating rating-star">
           <svg class="i" aria-hidden="true"><use href="#i-star"/></svg>
-          <span>IMDb <strong>{{ movie.rating }}</strong> / 10</span>
+          <span>IMDb <strong>{{ movie.imdb_rating or movie.rating }}</strong> / 10</span>
+        </span>
+        {% endif %}
+        {% if movie.year %}
+        <span class="meta-badge meta-badge-neutral">
+          <span>Rilis: {{ movie.year }}</span>
         </span>
         {% endif %}
         {% if movie.duration %}
@@ -207,7 +212,7 @@
     <div class="cinema-list" id="cinema-list">
       {% for cinema in cinema_list %}
       {% set outer_first = loop.first %}
-      <article class="cinema-card{% if outer_first %} is-selected{% endif %}" data-city="{{ cinema.city }}">
+      <article class="cinema-card{% if outer_first %} is-selected{% endif %}" data-city="{{ cinema.city_group | default(cinema.city) }}">
         <header class="cinema-card__head">
           <div class="cinema-card__left">
             <h3 class="cinema-card__name">{{ cinema.name }}</h3>

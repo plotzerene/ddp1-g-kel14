@@ -1836,3 +1836,183 @@ body[data-user-ui="1"] .sso-strip-wrap {
     right: 6px;
   }
 }
+
+
+/* ==========================================================================
+   Rekomendasi Untukmu (Scikit-learn ML Shelf + Zero-Empty-Box Invite)
+   ========================================================================== */
+.rec-section {
+  padding-top: 8px;
+}
+
+.rec-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-accent-hover);
+  letter-spacing: 0.02em;
+}
+
+html[data-theme="light"] .rec-ai-badge {
+  color: var(--color-primary);
+}
+
+.rec-edit-btn {
+  padding: 7px 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rec-shelf {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 8px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.rec-card {
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.24s ease;
+}
+
+.rec-card:hover {
+  transform: translateY(-4px);
+}
+
+.rec-card__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: var(--color-card);
+}
+
+.rec-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rec-card__match {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  background: rgba(13, 148, 136, 0.90);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.rec-card__imdb {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #FDE047;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.rec-card__body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.rec-card__title {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.25;
+}
+
+.rec-card__title a {
+  color: var(--color-foreground);
+  text-decoration: none;
+}
+
+.rec-card__reason {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--color-muted-fg);
+}
+
+.rec-card__meta {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--color-muted-fg);
+}
+
+.rec-invite {
+  padding: 24px 26px;
+  border-radius: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.rec-invite__copy {
+  max-width: 600px;
+}
+
+.rec-invite__copy h3 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+  color: var(--color-foreground);
+}
+
+.rec-invite__copy p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-muted-fg);
+  line-height: 1.5;
+}
+
+.rec-invite__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1024px) {
+  .rec-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .rec-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .rec-invite {
+    padding: 18px;
+  }
+}

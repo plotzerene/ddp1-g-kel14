@@ -152,6 +152,10 @@
 
   function matchesQuickFilter(card, filterKey) {
     if (!filterKey || filterKey === "all") return true;
+    if (filterKey.startsWith("genre:")) {
+      const targetGenre = filterKey.slice(6).toLowerCase();
+      return (card.dataset.genres || "").toLowerCase().includes(targetGenre);
+    }
     if (filterKey === "film" || filterKey === "nearby") return card.dataset.kind === "film";
     if (filterKey === "concert") return card.dataset.kind === "concert";
     if (filterKey === "imax") return (card.dataset.formats || "").includes("xxi-imax");

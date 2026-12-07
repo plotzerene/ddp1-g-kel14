@@ -218,7 +218,32 @@ EVENTS: dict[str, Event] = {
 
 
 def get_event(event_id: str | None) -> Event | None:
-    return EVENTS.get(event_id or "")
+    if not event_id:
+        return None
+    static_event = EVENTS.get(event_id)
+    if static_event is not None:
+        return static_event
+    try:
+        from engines.catalog_engine import get_movie
+        movie = get_movie(event_id)
+        if movie:
+            genres = " / ".join((movie.get("genres") or [])[:2])
+            duration = movie.get("duration") or "115 Menit"
+            age = movie.get("age_rating") or "13+"
+            venues = tuple(movie.get("studios") or ("xxi-regular", "xxi-imax", "xxi-premiere"))
+            meta = f"2D · {duration} · {genres} · {age}" if genres else f"2D · {duration} · {age}"
+            return Event(
+                event_id=movie["id"],
+                title=movie["title"],
+                kind="film",
+                meta=meta,
+                poster=str(movie.get("poster_url") or ""),
+                trailer="",
+                venues=venues,
+            )
+    except Exception:
+        pass
+    return None
 
 
 def event_for_venue(venue_id: str, preferred: str | None = None) -> Event | None:

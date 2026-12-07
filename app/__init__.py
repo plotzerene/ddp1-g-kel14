@@ -44,6 +44,7 @@ def create_app(config: dict | None = None) -> Flask:
     from .blueprints.events import events_bp
     from .blueprints.intro import intro_bp
     from .blueprints.landing import landing_bp
+    from .blueprints.onboarding import onboarding_bp
     from .blueprints.visualizer import visualizer_bp
     from .blueprints.visualizer.routes import studio_pov
     from .blueprints.welcome import welcome_bp
@@ -54,6 +55,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(intro_bp)
     app.register_blueprint(events_bp)
     app.register_blueprint(landing_bp)
+    app.register_blueprint(onboarding_bp)
     app.register_blueprint(visualizer_bp, url_prefix="/visualizer")
     app.register_blueprint(checkout_bp)
     app.add_url_rule("/studio_pov/<event_id>", endpoint="studio_pov", view_func=studio_pov)
@@ -69,6 +71,17 @@ def create_app(config: dict | None = None) -> Flask:
         except RuntimeError:
             sso_ui_login_url = SSO_UI_CAS_LOGIN
         user = current_user()
+        user_city = None
+        user_has_prefs = False
+        if user:
+            try:
+                from engines.preferences_store import get_preferences
+                prefs = get_preferences(user.get("user_id") or user.get("id"))
+                if prefs:
+                    user_city = prefs.get("city")
+                    user_has_prefs = not prefs.get("onboarding_skipped")
+            except Exception:
+                pass
         ticket_count = Cart().count
         merch_count = MerchCart().count
         return {
@@ -81,6 +94,8 @@ def create_app(config: dict | None = None) -> Flask:
             "current_user": user,
             "is_authenticated": bool(user),
             "is_guest_checkout": is_guest_checkout(),
+            "user_city": user_city,
+            "user_has_prefs": user_has_prefs,
         }
 
     @app.errorhandler(404)
