@@ -3,6 +3,60 @@
 (() => {
   const REMIND_STORAGE_KEY = "titiket-reminders";
 
+  /* 0. Auto-Onboarding untuk akun baru (state === "unset") & Demo Reset */
+  const catalogSection = document.getElementById("catalog-section");
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get("demo_reset") === "1") {
+    try { localStorage.removeItem("titiket-city"); } catch (e) {}
+  }
+
+  function checkAutoOnboarding() {
+    const isLoggedIn = document.body && document.body.dataset.authenticated === "1";
+    const obState = catalogSection ? catalogSection.dataset.onboardingState : "";
+    if (isLoggedIn && obState === "unset") {
+      window.location.replace("/onboarding");
+      return true;
+    }
+    return false;
+  }
+
+  if (checkAutoOnboarding()) return;
+
+  if (document.body && typeof MutationObserver !== "undefined") {
+    let prevAuth = document.body.dataset.authenticated;
+    const authObserver = new MutationObserver(async () => {
+      const nextAuth = document.body.dataset.authenticated;
+      if (prevAuth !== "1" && nextAuth === "1") {
+        prevAuth = nextAuth;
+        try {
+          const res = await fetch("/api/onboarding/status", { headers: { Accept: "application/json" } });
+          const data = await res.json();
+          if (res.ok && data && data.state === "unset") {
+            window.location.replace("/onboarding");
+          }
+        } catch (e) {}
+      } else {
+        prevAuth = nextAuth;
+      }
+    });
+    authObserver.observe(document.body, { attributes: true, attributeFilter: ["data-authenticated"] });
+  }
+
+  document.querySelectorAll("[data-demo-reset]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await fetch("/api/onboarding/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({}),
+        });
+      } catch (e) {}
+      try { localStorage.removeItem("titiket-city"); } catch (e) {}
+      window.location.href = "/onboarding";
+    });
+  });
+
   /* 1. Helper Toast Ringan */
   const toastRegion = document.getElementById("toast-region");
   function showToast(message) {
@@ -125,7 +179,7 @@
     }
   }
 
-  /* 4. Filter, Search & Expand ("Lagi tayang" + "Coming Soon") */
+  /* 4. Filter, Genre Dropdown, Sort Toggle, FLIP Animation & Expand ("Lagi tayang" + "Coming Soon") */
   const searchInput = document.getElementById("catalog-search");
   const nowPlayingChips = Array.from(document.querySelectorAll('[data-filter-group="now-playing"] .filter-chip'));
   const comingSoonChips = Array.from(document.querySelectorAll('[data-filter-group="coming-soon"] .filter-chip'));
@@ -135,11 +189,22 @@
   const nowPlayingCards = Array.from(document.querySelectorAll('.poster-card[data-grid="now-playing"]'));
   const comingSoonCards = Array.from(document.querySelectorAll('.poster-card[data-grid="coming-soon"]'));
   const emptyState = document.getElementById("catalog-empty");
+  const genreToggle = document.getElementById("genre-filter-toggle");
+  const genreMenu = document.getElementById("genre-filter-menu");
+  const genreLabel = document.getElementById("genre-filter-label");
+  const genreOptions = Array.from(document.querySelectorAll("[data-genre-opt]"));
+  const sortToggle = document.getElementById("now-playing-sort-toggle");
+  const obBannerSkip = document.getElementById("ob-banner-skip");
+  const obInviteBanner = document.getElementById("onboarding-invite-banner");
+  const subtleTasteBtn = document.getElementById("subtle-taste-btn");
+  const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const state = {
     nowPlayingFilter: "all",
+    nowPlayingGenre: "all",
     comingSoonFilter: "all",
     expandedNowPlaying: false,
+    sortMode: sortToggle ? (sortToggle.dataset.sortMode || "recommended") : "popular",
     searchQuery: searchInput ? searchInput.value : "",
   };
 
@@ -150,7 +215,12 @@
     });
   }
 
-  function matchesQuickFilter(card, filterKey) {
+  function matchesQuickFilter(card, filterKey, genreKey = "all") {
+    if (genreKey && genreKey !== "all") {
+      if (!(card.dataset.genres || "").toLowerCase().includes(genreKey.toLowerCase())) {
+        return false;
+      }
+    }
     if (!filterKey || filterKey === "all") return true;
     if (filterKey.startsWith("genre:")) {
       const targetGenre = filterKey.slice(6).toLowerCase();
@@ -164,51 +234,103 @@
     return card.dataset.kind === filterKey;
   }
 
-  function applyCatalogState() {
-    const query = state.searchQuery.trim().toLowerCase();
-    const revealExtra = state.expandedNowPlaying || Boolean(query) || state.nowPlayingFilter !== "all";
-    let visibleNowCount = 0;
-
-    nowPlayingCards.forEach((card) => {
-      const isExtra = card.dataset.extra === "true";
-      card.classList.toggle("is-revealed", isExtra && revealExtra);
-
-      const matchesFilter = matchesQuickFilter(card, state.nowPlayingFilter);
-      const haystack = (card.dataset.search || "").toLowerCase();
-      const matchesSearch = !query || haystack.includes(query);
-      const visible = matchesFilter && matchesSearch && (!isExtra || revealExtra);
-
-      card.hidden = !matchesFilter || !matchesSearch;
-      if (visible) visibleNowCount += 1;
-    });
-
-    let visibleSoonCount = 0;
-    comingSoonCards.forEach((card) => {
-      const matchesFilter = matchesQuickFilter(card, state.comingSoonFilter);
-      const haystack = (card.dataset.search || "").toLowerCase();
-      const matchesSearch = !query || haystack.includes(query);
-      const isVisible = matchesFilter && matchesSearch;
-      card.hidden = !isVisible;
-      if (isVisible) visibleSoonCount += 1;
-    });
-
-    if (nowPlayingGrid) {
-      nowPlayingGrid.dataset.visibleCount = String(visibleNowCount);
+  function runWithFlip(gridEl, cardsList, mutateFn) {
+    if (!gridEl || prefersReducedMotion) {
+      mutateFn();
+      return;
     }
-    if (comingSoonGrid) {
-      comingSoonGrid.dataset.visibleCount = String(visibleSoonCount);
-    }
-
-    if (emptyState) {
-      emptyState.hidden = visibleNowCount > 0;
-    }
-
-    if (expandBtn) {
-      expandBtn.setAttribute("aria-expanded", String(state.expandedNowPlaying));
-      const labelSpan = expandBtn.querySelector("span");
-      if (labelSpan) {
-        labelSpan.textContent = state.expandedNowPlaying ? "Ringkas" : "Lihat semua \u203A";
+    const firstRects = new Map();
+    cardsList.forEach((el) => {
+      if (!el.hidden && el.offsetParent !== null) {
+        firstRects.set(el, el.getBoundingClientRect());
       }
+    });
+
+    mutateFn();
+
+    cardsList.forEach((el) => {
+      if (el.hidden || el.offsetParent === null) return;
+      const last = el.getBoundingClientRect();
+      const first = firstRects.get(el);
+      if (first) {
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          el.animate(
+            [
+              { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+              { transform: "translate3d(0, 0, 0)" },
+            ],
+            { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+        }
+      } else {
+        el.animate(
+          [
+            { opacity: 0, transform: "scale(0.96)" },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        );
+      }
+    });
+  }
+
+  function applyCatalogState(animate = false) {
+    const mutate = () => {
+      const query = state.searchQuery.trim().toLowerCase();
+      const revealExtra =
+        state.expandedNowPlaying ||
+        Boolean(query) ||
+        state.nowPlayingFilter !== "all" ||
+        state.nowPlayingGenre !== "all";
+      let visibleNowCount = 0;
+
+      nowPlayingCards.forEach((card) => {
+        const isExtra = card.dataset.extra === "true";
+        card.classList.toggle("is-revealed", isExtra && revealExtra);
+
+        const matchesFilter = matchesQuickFilter(card, state.nowPlayingFilter, state.nowPlayingGenre);
+        const haystack = (card.dataset.search || "").toLowerCase();
+        const matchesSearch = !query || haystack.includes(query);
+        const visible = matchesFilter && matchesSearch && (!isExtra || revealExtra);
+
+        card.hidden = !matchesFilter || !matchesSearch;
+        if (visible) visibleNowCount += 1;
+      });
+
+      let visibleSoonCount = 0;
+      comingSoonCards.forEach((card) => {
+        const matchesFilter = matchesQuickFilter(card, state.comingSoonFilter, "all");
+        const haystack = (card.dataset.search || "").toLowerCase();
+        const matchesSearch = !query || haystack.includes(query);
+        const isVisible = matchesFilter && matchesSearch;
+        card.hidden = !isVisible;
+        if (isVisible) visibleSoonCount += 1;
+      });
+
+      if (nowPlayingGrid) {
+        nowPlayingGrid.dataset.visibleCount = String(visibleNowCount);
+      }
+      if (comingSoonGrid) {
+        comingSoonGrid.dataset.visibleCount = String(visibleSoonCount);
+      }
+      if (emptyState) {
+        emptyState.hidden = visibleNowCount > 0;
+      }
+      if (expandBtn) {
+        expandBtn.setAttribute("aria-expanded", String(state.expandedNowPlaying));
+        const labelSpan = expandBtn.querySelector("span");
+        if (labelSpan) {
+          labelSpan.textContent = state.expandedNowPlaying ? "Ringkas" : "Lihat semua \u203A";
+        }
+      }
+    };
+
+    if (animate) {
+      runWithFlip(nowPlayingGrid, nowPlayingCards, mutate);
+    } else {
+      mutate();
     }
   }
 
@@ -216,22 +338,99 @@
     chip.addEventListener("click", () => {
       state.nowPlayingFilter = chip.dataset.filter || "all";
       syncChipGroup(nowPlayingChips, state.nowPlayingFilter);
-      applyCatalogState();
+      applyCatalogState(true);
     });
   });
+
+  if (genreToggle && genreMenu) {
+    const closeGenreMenu = () => {
+      genreMenu.hidden = true;
+      genreToggle.setAttribute("aria-expanded", "false");
+    };
+    genreToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = genreMenu.hidden;
+      genreMenu.hidden = !willOpen;
+      genreToggle.setAttribute("aria-expanded", String(willOpen));
+    });
+    genreOptions.forEach((opt) => {
+      opt.addEventListener("click", () => {
+        const val = opt.dataset.genreOpt || "all";
+        state.nowPlayingGenre = val;
+        genreOptions.forEach((o) => {
+          const active = o === opt;
+          o.classList.toggle("is-active", active);
+          o.setAttribute("aria-selected", String(active));
+        });
+        if (genreLabel) {
+          genreLabel.textContent = val === "all" ? "Genre" : opt.textContent.trim();
+        }
+        genreToggle.setAttribute("aria-pressed", String(val !== "all"));
+        closeGenreMenu();
+        applyCatalogState(true);
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!genreMenu.hidden && !genreMenu.contains(e.target) && e.target !== genreToggle) {
+        closeGenreMenu();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !genreMenu.hidden) closeGenreMenu();
+    });
+  }
+
+  if (sortToggle && nowPlayingGrid) {
+    sortToggle.addEventListener("click", () => {
+      const nextMode = state.sortMode === "recommended" ? "popular" : "recommended";
+      state.sortMode = nextMode;
+      sortToggle.dataset.sortMode = nextMode;
+      sortToggle.setAttribute("aria-pressed", String(nextMode === "recommended"));
+      sortToggle.textContent = nextMode === "recommended" ? "Urutan: Sesuai Seleramu" : "Urutan: Terpopuler";
+
+      runWithFlip(nowPlayingGrid, nowPlayingCards, () => {
+        const sorted = [...nowPlayingCards].sort((a, b) => {
+          if (nextMode === "recommended") {
+            return Number(b.dataset.matchScore || 0) - Number(a.dataset.matchScore || 0);
+          }
+          return Number(a.dataset.defaultOrder || 0) - Number(b.dataset.defaultOrder || 0);
+        });
+        sorted.forEach((card, idx) => {
+          card.dataset.extra = idx >= 10 ? "true" : "false";
+          card.classList.toggle("is-extra-card", idx >= 10);
+          nowPlayingGrid.appendChild(card);
+        });
+        applyCatalogState(false);
+      });
+    });
+  }
+
+  if (obBannerSkip) {
+    obBannerSkip.addEventListener("click", async () => {
+      try {
+        await fetch("/api/onboarding/skip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({}),
+        });
+      } catch (e) {}
+      if (obInviteBanner) obInviteBanner.hidden = true;
+      if (subtleTasteBtn) subtleTasteBtn.hidden = false;
+    });
+  }
 
   comingSoonChips.forEach((chip) => {
     chip.addEventListener("click", () => {
       state.comingSoonFilter = chip.dataset.filter || "all";
       syncChipGroup(comingSoonChips, state.comingSoonFilter);
-      applyCatalogState();
+      runWithFlip(comingSoonGrid, comingSoonCards, () => applyCatalogState(false));
     });
   });
 
   if (expandBtn) {
     expandBtn.addEventListener("click", () => {
       state.expandedNowPlaying = !state.expandedNowPlaying;
-      applyCatalogState();
+      applyCatalogState(true);
     });
   }
 
@@ -265,18 +464,16 @@
     /* Placeholder berganti tiap 3 detik dengan efek pudar (CSS di landing.css).
        Label aksesibel tetap aria-label statis; placeholder hanya contoh pencarian.
        Berhenti saat kolom fokus/terisi atau tab tidak terlihat. */
-    const SEARCH_HINTS = [
-      "Cari film Spider-Man: No Way Home...",
-      "Cari film The Hunger Games...",
-      "Cari film Chiikawa Movie...",
-      "Cari film Zootopia 2...",
-      "Cari film How to Lose a Guy in 10 Days...",
-      "Cari film The Nun...",
-      "Cari film SORE: Istri dari Masa Depan...",
-      "Cari konser Coldplay di GBK...",
-      "Cari bioskop Studio IMAX...",
-      "Cari film Jatuh Cinta Seperti di Film Film...",
-    ];
+    const dynamicTitles = nowPlayingCards
+      .slice(0, 6)
+      .map((c) => {
+        const t = c.querySelector(".poster-card__title");
+        return t ? `Cari film ${t.textContent.trim()}...` : "";
+      })
+      .filter(Boolean);
+    const SEARCH_HINTS = dynamicTitles.length
+      ? [...dynamicTitles, "Cari konser Coldplay di GBK...", "Cari bioskop Studio IMAX..."]
+      : ["Cari film terbaru di XXI...", "Cari konser Coldplay di GBK...", "Cari bioskop Studio IMAX..."];
     const HINT_FADE_MS = 220;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let hintIndex = 0;
@@ -450,20 +647,20 @@
         if (!src && !embed) return;
         stopLandingTrailer();
         if (trailerTitle) trailerTitle.textContent = `Trailer: ${title}`;
-        if (src && trailerVideo) {
-          trailerVideo.hidden = false;
-          trailerVideo.src = src;
-        } else if (embed && trailerEmbedFrame) {
+        if (embed && trailerEmbedFrame) {
           const sep = embed.includes("?") ? "&" : "?";
           trailerEmbedFrame.hidden = false;
           trailerEmbedFrame.src = `${embed}${sep}autoplay=1&rel=0`;
+        } else if (src && trailerVideo) {
+          trailerVideo.hidden = false;
+          trailerVideo.src = src;
         }
         if (typeof trailerDialog.showModal === "function") {
           trailerDialog.showModal();
         } else {
           trailerDialog.setAttribute("open", "open");
         }
-        if (src && trailerVideo) {
+        if (!embed && src && trailerVideo) {
           trailerVideo.play().catch(() => {});
         }
       });

@@ -328,7 +328,7 @@
         <div class="sso-promo-card__body">
           <img
             class="sso-promo-card__crest"
-            src="{{ url_for('static', filename='reference_assets/makara_ui.png') }}"
+            src="{{ url_for('static', filename='images/makara_ui.png') }}"
             alt="Makara Universitas Indonesia"
             width="42"
             height="42"
@@ -350,9 +350,7 @@
       <section class="checkout__section payment-inst" id="payment-instruction-panel" hidden aria-labelledby="inst-channel-name">
         <div class="payment-inst__head">
           <div class="payment-inst__brand">
-            <span class="pay-logo-chip" id="inst-logo-wrap" hidden>
-              <img id="inst-channel-logo" src="" alt="" width="64" height="28">
-            </span>
+            <span class="pay-logo-chip" id="inst-logo-wrap" hidden></span>
             <div>
               <span class="payment-inst__kind" id="inst-kind-badge">Kanal Resmi</span>
               <h2 class="payment-inst__title" id="inst-channel-name">Virtual Account</h2>
@@ -456,12 +454,12 @@
                   {# 1. QRIS Instan #}
                   <div class="pay-tile is-open" data-pay-group="qris">
                     <label class="pay-tile__head">
-                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="ID1020304050607" data-logo="{{ url_for('static', filename='reference_assets/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
+                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="ID1020304050607" data-logo="{{ url_for('static', filename='images/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
                       <span class="pay-tile__title">
                         <strong>QRIS Instan</strong>
                       </span>
                       <span class="pay-logo-chip">
-                        <img src="{{ url_for('static', filename='reference_assets/payment_logos/qris.png') }}" alt="QRIS" width="44" height="18">
+                        <img src="{{ url_for('static', filename='images/payment_logos/qris.png') }}" alt="QRIS" width="44" height="18">
                       </span>
                     </label>
                   </div>
@@ -475,7 +473,7 @@
                       </span>
                       <span class="pay-tile__chips">
                         {% for logo, label in [('gopay', 'GoPay'), ('ovo', 'OVO'), ('dana', 'DANA'), ('shopeepay', 'ShopeePay')] %}
-                        <span class="pay-logo-chip"><img src="{{ url_for('static', filename='reference_assets/payment_logos/' ~ logo ~ '.png') }}" alt="{{ label }}"></span>
+                        <span class="pay-logo-chip"><img src="{{ url_for('static', filename='images/payment_logos/' ~ logo ~ '.png') }}" alt="{{ label }}"></span>
                         {% endfor %}
                       </span>
                     </button>
@@ -488,9 +486,9 @@
                           ('shopeepay', 'ShopeePay', 'shopeepay.png', '89308 1299 40112', 'shopeeid://pay?merchant=titiket'),
                         ] %}
                         <label class="pay-channel">
-                          <input type="radio" form="pay-form" name="method" value="{{ key }}" data-kind="ewallet" data-label="{{ label }}" data-code="{{ code }}" data-deeplink="{{ link }}" data-logo="{{ url_for('static', filename='reference_assets/payment_logos/' + logo) }}" {% if values.method == key %}checked{% endif %}>
+                          <input type="radio" form="pay-form" name="method" value="{{ key }}" data-kind="ewallet" data-label="{{ label }}" data-code="{{ code }}" data-deeplink="{{ link }}" data-logo="{{ url_for('static', filename='images/payment_logos/' + logo) }}" {% if values.method == key %}checked{% endif %}>
                           <span class="pay-channel__face">
-                            <span class="pay-logo-chip"><img src="{{ url_for('static', filename='reference_assets/payment_logos/' + logo) }}" alt="{{ label }}" loading="lazy"></span>
+                            <span class="pay-logo-chip"><img src="{{ url_for('static', filename='images/payment_logos/' + logo) }}" alt="{{ label }}"></span>
                             <small>{{ label }}</small>
                           </span>
                         </label>
@@ -508,7 +506,7 @@
                       </span>
                       <span class="pay-tile__chips">
                         {% for logo, label in [('bca', 'BCA'), ('mandiri', 'Mandiri'), ('bni', 'BNI'), ('bri', 'BRI')] %}
-                        <span class="pay-logo-chip"><img src="{{ url_for('static', filename='reference_assets/payment_logos/' ~ logo ~ '.png') }}" alt="{{ label }}"></span>
+                        <span class="pay-logo-chip"><img src="{{ url_for('static', filename='images/payment_logos/' ~ logo ~ '.png') }}" alt="{{ label }}"></span>
                         {% endfor %}
                       </span>
                     </button>
@@ -521,9 +519,9 @@
                           ('bri', 'BRI VA', 'bri.png', '88811 0812 9940 112'),
                         ] %}
                         <label class="pay-channel">
-                          <input type="radio" form="pay-form" name="method" value="{{ key }}" data-kind="va" data-label="{{ label }}" data-code="{{ code }}" data-logo="{{ url_for('static', filename='reference_assets/payment_logos/' + logo) }}" {% if values.method == key %}checked{% endif %}>
+                          <input type="radio" form="pay-form" name="method" value="{{ key }}" data-kind="va" data-label="{{ label }}" data-code="{{ code }}" data-logo="{{ url_for('static', filename='images/payment_logos/' + logo) }}" {% if values.method == key %}checked{% endif %}>
                           <span class="pay-channel__face">
-                            <span class="pay-logo-chip"><img src="{{ url_for('static', filename='reference_assets/payment_logos/' + logo) }}" alt="{{ label }}" loading="lazy"></span>
+                            <span class="pay-logo-chip"><img src="{{ url_for('static', filename='images/payment_logos/' + logo) }}" alt="{{ label }}"></span>
                             <small>{{ label }}</small>
                           </span>
                         </label>

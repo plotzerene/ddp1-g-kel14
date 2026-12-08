@@ -11,7 +11,9 @@
 {% set makara_url = asset_url("makara_ui.png") %}
 
 <div class="landing-shell">
-  <div id="catalog-section" class="catalog-landing-anchor">
+  <div id="catalog-section" class="catalog-landing-anchor"
+       data-logged-in="{{ '1' if is_authenticated else '0' }}"
+       data-onboarding-state="{{ onboarding_state }}">
   {# 1. HERO SECTION (50:50 Split — Headline + Search Kiri, Cobe 3D Globe 520x520 Kanan) #}
   <section class="hero-stage" aria-labelledby="hero-title">
     <div class="container hero-stage__split">
@@ -23,20 +25,14 @@
         <h1 id="hero-title">Lihat panggung dan layarnya dulu, baru pilih kursimu.</h1>
 
         <div class="hero-controls-row">
-          <label class="hero-location-box" for="hero-city-selector">
+          <button type="button" class="hero-location-box hero-location-box--trigger liquid-glass" id="hero-city-trigger" data-open-location-sheet aria-label="Pilih wilayah aktif">
             <span class="hero-location-box__lbl">LOKASI AKTIF</span>
             <span class="hero-location-box__inner">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-pin"/></svg>
-              <select id="hero-city-selector" aria-label="Pilih wilayah aktif">
-                <option value="JABODETABEK">JABODETABEK</option>
-                <option value="BANDUNG">BANDUNG</option>
-                <option value="SURABAYA">SURABAYA</option>
-                <option value="MALANG">MALANG</option>
-                <option value="YOGYAKARTA">YOGYAKARTA</option>
-                <option value="MAKASSAR">MAKASSAR</option>
-              </select>
+              <span class="hero-location-box__value" id="hero-city-label" data-city-label>{{ user_city or 'JABODETABEK' }}</span>
+              <span class="hero-location-box__caret" aria-hidden="true">&#9662;</span>
             </span>
-          </label>
+          </button>
 
           <form class="hero-quick-search" id="hero-quick-search-form" action="{{ url_for('landing.index') }}" method="get" role="search">
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-search"/></svg>
@@ -146,7 +142,7 @@
         <ul class="featured-track" id="promo-track">
           {% for item in featured_slides %}
           {% set ev = item.event %}
-          {% set poster = asset_url(ev.poster) %}
+          {% set poster = item.poster_src if item.poster_src else asset_url(ev.poster) %}
           {% set href = url_for('events.coldplay_overview') if item.is_concert
                         else url_for('events.movie_detail', slug=ev.event_id) %}
           <li class="featured-slide">
@@ -172,31 +168,48 @@
     </div>
   </section>
 
-  {# 3.5. REKOMENDASI UNTUKMU (Scikit-learn Content-Based Filtering) #}
+  {# 3.5. REKOMENDASI UNTUKMU & BANNER ONBOARDING (State: unset | skipped | completed) #}
+  {% if onboarding_state == 'completed' and recommended_movies %}
   <section class="catalog-section rec-section" id="rekomendasi-untukmu" aria-labelledby="rec-section-title">
     <div class="container">
       <div class="section-bar">
         <div class="section-bar__left">
           <h2 id="rec-section-title">Rekomendasi Untukmu</h2>
-          {% if has_ml_recs %}
-          <span class="rec-ai-badge liquid-glass-pill">AI Match · Scikit-learn</span>
-          {% endif %}
         </div>
-        <a class="lihat-semua-link rec-edit-btn liquid-glass-pill" href="{{ url_for('onboarding.onboarding_page') }}">
-          {{ 'Ubah Selera' if has_ml_recs else 'Atur Selera Film' }} &rsaquo;
-        </a>
+        <div class="section-bar__right">
+          <button type="button" class="lihat-semua-link rec-reset-btn liquid-glass-pill" id="ob-demo-reset-btn" data-demo-reset>
+            Atur Ulang
+          </button>
+          <a class="lihat-semua-link rec-edit-btn liquid-glass-pill" href="{{ url_for('onboarding.onboarding_page') }}">
+            Ubah Selera &rsaquo;
+          </a>
+        </div>
       </div>
 
-      {% if has_ml_recs and recommended_movies %}
       <ul class="rec-shelf" id="ml-recommendations-shelf">
         {% for rec in recommended_movies %}
         <li class="rec-card liquid-glass">
-          <a class="rec-card__media" href="{{ url_for('events.movie_detail', slug=rec.id) }}" aria-label="Detail {{ rec.title }}">
-            <img src="{{ rec.poster_url or poster_fallback_url }}" alt="Poster {{ rec.title }}" loading="lazy" width="220" height="330"
-                 onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+          <div class="rec-card__media">
+            <a class="poster-card__cover-link" href="{{ url_for('events.movie_detail', slug=rec.id) }}" aria-label="Detail {{ rec.title }}">
+              <img src="{{ rec.poster_url or poster_fallback_url }}" alt="Poster {{ rec.title }}" loading="lazy" width="220" height="330"
+                   onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
+            </a>
             <span class="rec-card__match num">{{ rec.match_score }}% Cocok</span>
             <span class="rec-card__imdb num">&#9733; {{ rec.imdb_rating }}</span>
-          </a>
+            <div class="poster-card__hover-bar">
+              {% if rec.trailer_embed %}
+              <button class="poster-hover-btn" type="button"
+                      data-trailer-embed="{{ rec.trailer_embed }}"
+                      data-title="{{ rec.title }}">
+                <svg class="icon icon--xs" aria-hidden="true"><use href="#i-play"/></svg>
+                <span>Lihat trailer</span>
+              </button>
+              {% endif %}
+              <a class="poster-hover-btn poster-hover-btn--primary" href="{{ rec.viz_url }}">
+                <span>Beli tiket</span>
+              </a>
+            </div>
+          </div>
           <div class="rec-card__body">
             <h3 class="rec-card__title">
               <a href="{{ url_for('events.movie_detail', slug=rec.id) }}">{{ rec.title }}</a>
@@ -211,40 +224,68 @@
         </li>
         {% endfor %}
       </ul>
-      {% else %}
-      <div class="rec-invite liquid-glass">
-        <div class="rec-invite__copy">
-          <h3>Dapatkan rekomendasi film yang pas dengan seleramu</h3>
-          <p>Pilih 3 film favorit di Dinding Museum 2.5D dan kami susun daftar tontonan khusus untukmu lengkap dengan jadwal Cinema XXI terdekat.</p>
-        </div>
-        <div class="rec-invite__actions">
-          {% if is_authenticated %}
-          <a class="btn liquid-glass-btn-primary" href="{{ url_for('onboarding.onboarding_page') }}">Atur Selera Film &rarr;</a>
-          {% else %}
-          <button type="button" class="btn liquid-glass-btn-primary" data-auth-open="login">Masuk &amp; Atur Selera</button>
-          <a class="btn liquid-glass-pill" href="{{ url_for('onboarding.onboarding_page') }}">Lihat Dinding 2.5D</a>
-          {% endif %}
-        </div>
-      </div>
-      {% endif %}
     </div>
   </section>
+  {% elif onboarding_state == 'unset' %}
+  <section class="catalog-section rec-section rec-section--banner" id="onboarding-invite-banner" aria-label="Atur selera film">
+    <div class="container">
+      <div class="rec-invite liquid-glass">
+        <div class="rec-invite__copy">
+          <h3>Cari tontonan yang lebih pas buat kamu</h3>
+          <p>Pilih 3 film favoritmu, biar kami bantu pilihkan tontonan dan jadwal Cinema XXI terdekat.</p>
+        </div>
+        <div class="rec-invite__actions">
+          <a class="btn liquid-glass-btn-primary" href="{{ url_for('onboarding.onboarding_page') }}">Atur Selera Film</a>
+          <button type="button" class="btn liquid-glass-pill" id="ob-banner-skip">Nanti saja</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  {% endif %}
 
-  {# 4. SECTION "Lagi tayang" (GRID 5 KOLOM) #}
+  {# 4. SECTION "Lagi tayang" (GRID 5 KOLOM TERKUNCI + FILTER 1 BARIS + FLIP) #}
   <section class="catalog-section" id="lagi-tayang" aria-labelledby="now-playing-title">
     <div class="container">
-      <div class="section-bar">
+      <div class="section-bar section-bar--now-playing">
         <div class="section-bar__left">
           <h2 id="now-playing-title">Lagi tayang</h2>
-          <div class="filter-tabs" role="group" aria-label="Filter cepat hiburan" data-filter-group="now-playing">
-            {% for key, label in quick_filter_chips %}
-            <button class="filter-chip liquid-glass-pill" type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+          {% if onboarding_state == 'completed' %}
+          <button type="button" class="sort-toggle-pill liquid-glass-pill" id="now-playing-sort-toggle" data-sort-mode="recommended" aria-pressed="true">
+            Urutan: Sesuai Seleramu
+          </button>
+          {% endif %}
+        </div>
+        <div class="section-bar__right">
+          <a class="lihat-semua-link subtle-taste-btn" id="subtle-taste-btn"
+             href="{{ url_for('onboarding.onboarding_page') }}"
+             {% if onboarding_state != 'skipped' %}hidden{% endif %}>
+            Atur Selera
+          </a>
+          <button class="lihat-semua-btn" type="button" id="now-playing-expand" aria-expanded="false">
+            <span>Lihat semua &rsaquo;</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-row-single" role="toolbar" aria-label="Filter Lagi Tayang">
+        <div class="filter-tabs" role="group" aria-label="Filter kategori" data-filter-group="now-playing">
+          {% for key, label in quick_filter_chips %}
+          <button class="filter-chip liquid-glass-pill" type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+        <div class="genre-dropdown" id="genre-dropdown">
+          <button type="button" class="filter-chip genre-dropdown__btn liquid-glass-pill" id="genre-filter-toggle"
+                  aria-haspopup="listbox" aria-expanded="false" aria-controls="genre-filter-menu">
+            <span id="genre-filter-label">Genre</span>
+            <span aria-hidden="true">&#9662;</span>
+          </button>
+          <div class="genre-dropdown__menu liquid-glass-modal" id="genre-filter-menu" role="listbox" aria-label="Pilih genre" hidden>
+            <button type="button" class="genre-dropdown__opt is-active" role="option" aria-selected="true" data-genre-opt="all">Semua Genre</button>
+            {% for g in all_genres_list %}
+            <button type="button" class="genre-dropdown__opt" role="option" aria-selected="false" data-genre-opt="{{ g | lower }}">{{ g }}</button>
             {% endfor %}
           </div>
         </div>
-        <button class="lihat-semua-btn" type="button" id="now-playing-expand" aria-expanded="false">
-          <span>Lihat semua &rsaquo;</span>
-        </button>
       </div>
 
       <ul class="poster-grid" id="now-playing-grid"
@@ -263,6 +304,8 @@
             data-formats="{{ item.formats }}"
             data-days="{{ item.days }}"
             data-genres="{{ item.genres_str | default('') }}"
+            data-match-score="{{ item.match_score | default(0) }}"
+            data-default-order="{{ item.default_order | default(loop.index0) }}"
             data-extra="{{ 'true' if item.is_extra else 'false' }}"
             data-search="{{ (ev.title ~ ' ' ~ ev.meta ~ ' ' ~ item.meta_line ~ ' ' ~ (item.genres_str | default(''))) | lower }}">
           <div class="poster-card__media">
@@ -275,9 +318,9 @@
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
             </a>
             <div class="poster-card__hover-bar">
-              {% if trailer or item.trailer_embed %}
+              {% if item.trailer_embed or (item.is_concert and trailer) %}
               <button class="poster-hover-btn" type="button"
-                      {% if trailer %}data-trailer="{{ trailer }}"{% endif %}
+                      {% if item.is_concert and trailer %}data-trailer="{{ trailer }}"{% endif %}
                       {% if item.trailer_embed %}data-trailer-embed="{{ item.trailer_embed }}"{% endif %}
                       data-title="{{ ev.title }}">
                 <svg class="icon icon--xs" aria-hidden="true"><use href="#i-play"/></svg>
@@ -332,7 +375,7 @@
           data-visible-count="{{ coming_soon_cards | length }}">
         {% for item in coming_soon_cards %}
         {% set ev = item.event %}
-        {% set poster = asset_url(ev.poster) %}
+        {% set poster = item.poster_src if item.poster_src else asset_url(ev.poster) %}
         {% set detail_url = url_for('events.coldplay_overview') if item.is_concert
                               else url_for('events.movie_detail', slug=ev.event_id) %}
         {% set viz_url = url_for('visualizer.index', type='concert', event=ev.event_id) if item.is_concert
@@ -353,11 +396,11 @@
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
             </a>
             {% set trailer = asset_url(ev.trailer) %}
-            {% if trailer or item.trailer_embed or item.is_coming_soon %}
+            {% if item.trailer_embed or (item.is_concert and trailer) or item.is_coming_soon %}
             <div class="poster-card__hover-bar">
-              {% if trailer or item.trailer_embed %}
+              {% if item.trailer_embed or (item.is_concert and trailer) %}
               <button class="poster-hover-btn" type="button"
-                      {% if trailer %}data-trailer="{{ trailer }}"{% endif %}
+                      {% if item.is_concert and trailer %}data-trailer="{{ trailer }}"{% endif %}
                       {% if item.trailer_embed %}data-trailer-embed="{{ item.trailer_embed }}"{% endif %}
                       data-title="{{ ev.title }}">
                 <svg class="icon icon--xs" aria-hidden="true"><use href="#i-play"/></svg>

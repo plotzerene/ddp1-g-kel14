@@ -44,6 +44,10 @@ def get_movie(slug: str | None) -> dict[str, Any] | None:
     return catalog_by_id().get(slug)
 
 
+def movies_by_status(status: str) -> list[dict[str, Any]]:
+    return [m for m in load_catalog() if m.get("status") == status]
+
+
 def all_genres() -> list[str]:
     counts: dict[str, int] = {}
     for movie in load_catalog():
@@ -53,7 +57,10 @@ def all_genres() -> list[str]:
 
 
 def resolve_poster_url(movie: dict[str, Any], fallback_url: str = "/static/images/posters/poster_fallback.svg") -> str:
-    """Utamakan poster lokal untuk 12 film baseline (0 regresi test lama), lalu poster HD TMDB."""
+    """Utamakan poster HD TMDB resmi, lalu poster lokal bila tersedia."""
+    tmdb_url = str(movie.get("poster_url") or "").strip()
+    if tmdb_url.startswith("http"):
+        return tmdb_url
     poster_file = str(movie.get("poster_file") or "").strip()
     if poster_file:
         rel = poster_file
@@ -61,14 +68,10 @@ def resolve_poster_url(movie: dict[str, Any], fallback_url: str = "/static/image
             rel = rel[len("static/"):]
         elif rel.startswith("reference_assets/"):
             rel = rel[len("reference_assets/"):]
-            # Normalisasi nama file sesuai assets_sync
             from app.assets_sync import normalize_name
             parts = Path(rel)
             rel = f"{parts.parent.as_posix()}/{normalize_name(parts.name)}"
         local_url = asset_url(rel)
         if local_url:
             return local_url
-    tmdb_url = str(movie.get("poster_url") or "").strip()
-    if tmdb_url.startswith("http"):
-        return tmdb_url
     return fallback_url

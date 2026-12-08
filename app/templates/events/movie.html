@@ -174,16 +174,18 @@
 
     <div class="schedule-filter-row">
       <div class="schedule-dropdowns">
-        <label class="filter-dropdown" aria-label="Filter Kota">
+        <button type="button" class="filter-dropdown filter-dropdown--city liquid-glass-pill" id="schedule-city-trigger" data-open-location-sheet aria-label="Pilih lokasi kota">
           <svg class="i" aria-hidden="true"><use href="#i-pin"/></svg>
           <span>Kota:</span>
-          <select id="filter-city">
-            <option value="all">Semua Kota</option>
-            {% for city in city_list %}
-            <option value="{{ city }}">{{ city }}</option>
-            {% endfor %}
-          </select>
-        </label>
+          <strong class="filter-dropdown__city-val" data-city-label>{{ user_city or 'JABODETABEK' }}</strong>
+          <span class="filter-dropdown__caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <select id="filter-city" hidden aria-hidden="true" tabindex="-1">
+          <option value="all">Semua Kota</option>
+          {% for city in city_list %}
+          <option value="{{ city }}">{{ city }}</option>
+          {% endfor %}
+        </select>
 
         <label class="filter-dropdown filter-dropdown-wide" aria-label="Filter Format Bioskop">
           <span>Bioskop:</span>

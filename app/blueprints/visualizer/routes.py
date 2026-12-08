@@ -31,6 +31,7 @@ from ...shared_state import (
     get_event,
     price_for_film_venue,
 )
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id
 from .engine.geometry_3d import lens_set
 from .engine.obstruction import DEFAULT_BODY_CM, MAX_BODY_CM, MIN_BODY_CM
 from .engine.pov_engine import PovReport, engine_for
@@ -163,6 +164,12 @@ def index():
 
 
 def _seat_status(venue: Venue, seat, film_id: str | None) -> SeatStatus:
+    try:
+        from ...shared_state import get_order_store
+        if get_order_store().is_seat_booked(f"{venue.venue_id}|{seat.seat_id}"):
+            return SeatStatus.SOLD
+    except Exception:
+        pass
     if hasattr(venue, "seat_status_for"):
         return venue.seat_status_for(seat, film_id)
     return seat.status
@@ -187,6 +194,14 @@ def studio_pov(event_id: str):
     requested_studio = (request.args.get("studio") or "").strip()
     venue_id = requested_studio if requested_studio in event.venues else event.venues[0]
     return _render_studio(venue_id, forced_event=event)
+
+
+def _resolve_event_poster(event) -> str:
+    if event is None or not event.poster:
+        return ""
+    if str(event.poster).startswith(("http://", "https://")):
+        return str(event.poster)
+    return asset_url(event.poster) or ""
 
 
 def _render_studio(venue_id: str, forced_event=None):
@@ -241,7 +256,7 @@ def _render_studio(venue_id: str, forced_event=None):
             time_arg if ("WIB" in time_arg) else (f"{time_arg} WIB" if time_arg else ("19:30 WIB" if is_concert else "19:00 WIB"))
         ),
     }
-    event_poster = asset_url(event.poster) if event is not None and event.poster else ""
+    event_poster = _resolve_event_poster(event)
     fallback_poster = asset_url(POSTER_FALLBACK_REL) or "/static/images/posters/poster_fallback.svg"
     placeholder = "__VENUE__"
     bootstrap = {
@@ -300,10 +315,33 @@ def api_layout(venue_id: str):
         if hasattr(venue, "layout_for_film")
         else venue.layout()
     )
+    try:
+        from ...shared_state import get_order_store
+        store = get_order_store()
+        if isinstance(layout.get("seats"), list):
+            for seat_entry in layout["seats"]:
+                sid = seat_entry.get("id")
+                if sid and store.is_seat_booked(f"{venue_id}|{sid}"):
+                    seat_entry["status"] = SeatStatus.SOLD.value
+    except Exception:
+        pass
     media = dict(layout["media"])
-    if event is not None:       # layar 3D memutar trailer/rekaman acara yang dipilih
+    if venue.kind.value == "cinema":
+        meta = load_catalog_by_id().get(active_film or "", {})
+        poster_url = _resolve_event_poster(event) or meta.get("poster_url") or media.get("poster")
+        backdrop_url = meta.get("backdrop_url") or poster_url
+        yt_id = meta.get("trailer_youtube_id") or meta.get("embed_id") or ""
+        media.update(
+            video=None,
+            video_label=event.title if event else meta.get("title") or venue.name,
+            poster=poster_url,
+            backdrop=backdrop_url,
+            trailer_youtube_id=yt_id,
+            trailer_embed=f"https://www.youtube-nocookie.com/embed/{yt_id}" if yt_id else "",
+        )
+    elif event is not None:       # layar 3D konser memutar rekaman acara yang dipilih
         media.update(video=asset_url(event.trailer) or media["video"], video_label=event.title,
-                     poster=asset_url(event.poster) or media["poster"])
+                     poster=_resolve_event_poster(event) or media["poster"])
     default_selector = (
         venue.default_selector_for_film(active_film)
         if hasattr(venue, "default_selector_for_film")

@@ -715,6 +715,21 @@ html[data-theme="dark"] .profile-popover__ui-badge {
 
 .location-sheet {
   width: min(94vw, 680px);
+  border-radius: 20px;
+}
+
+.location-sheet.liquid-glass-modal {
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 56px rgba(2, 6, 23, 0.56);
+}
+
+html[data-theme="light"] .location-sheet.liquid-glass-modal {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.16);
 }
 
 .location-sheet__body {
@@ -724,9 +739,10 @@ html[data-theme="dark"] .profile-popover__ui-badge {
 
 .location-sheet__lead {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 700;
   text-align: center;
+  color: var(--color-foreground);
 }
 
 .location-sheet__status {
@@ -735,13 +751,19 @@ html[data-theme="dark"] .profile-popover__ui-badge {
   justify-content: center;
   gap: 8px;
   margin: 0 auto;
-  padding: 8px 16px;
+  padding: 7px 16px;
   border-radius: 9999px;
-  background: rgba(0, 104, 117, 0.12);
-  border: 1px solid rgba(0, 104, 117, 0.35);
+  background: rgba(13, 148, 136, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.34);
   font-size: 0.84rem;
   font-weight: 600;
-  color: var(--color-info);
+  color: var(--color-foreground);
+}
+
+html[data-theme="light"] .location-sheet__status {
+  background: rgba(0, 104, 117, 0.08);
+  border-color: rgba(0, 104, 117, 0.24);
+  color: #006875;
 }
 
 .location-sheet__dot {
@@ -762,17 +784,43 @@ html[data-theme="dark"] .profile-popover__ui-badge {
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--color-hairline-strong);
-  background: var(--color-background);
-  color: var(--color-foreground);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.62);
+  color: #F8FAFC;
   text-align: left;
   cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.location-choice:hover {
+  transform: translateY(-1px);
+  border-color: rgba(45, 212, 191, 0.50);
+  background: rgba(30, 41, 59, 0.84);
 }
 
 .location-choice.is-selected {
-  border-color: var(--color-info);
-  background: rgba(0, 104, 117, 0.12);
+  border-color: #2DD4BF;
+  background: rgba(13, 148, 136, 0.22);
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.32);
+}
+
+html[data-theme="light"] .location-choice {
+  border-color: rgba(15, 23, 42, 0.10);
+  background: rgba(248, 250, 252, 0.90);
+  color: #0F172A;
+}
+
+html[data-theme="light"] .location-choice:hover {
+  border-color: rgba(0, 104, 117, 0.38);
+  background: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .location-choice.is-selected {
+  border-color: #006875;
+  background: rgba(0, 104, 117, 0.09);
+  box-shadow: 0 0 0 1px rgba(0, 104, 117, 0.22);
 }
 
 .location-choice__text {
@@ -793,6 +841,49 @@ html[data-theme="dark"] .profile-popover__ui-badge {
   display: grid;
   gap: 8px;
   justify-items: center;
+}
+
+/* Unified single-door city trigger in navbar */
+.nav-location--trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-foreground);
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nav-location--trigger:hover {
+  transform: translateY(-1px);
+  border-color: rgba(45, 212, 191, 0.45);
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.24);
+}
+
+html[data-theme="light"] .nav-location--trigger {
+  border-color: rgba(15, 23, 42, 0.10);
+  background: rgba(255, 255, 255, 0.82);
+  color: #0F172A;
+}
+
+html[data-theme="light"] .nav-location--trigger:hover {
+  border-color: rgba(0, 104, 117, 0.35);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.nav-location__caret {
+  font-size: 0.72rem;
+  opacity: 0.78;
 }
 
 

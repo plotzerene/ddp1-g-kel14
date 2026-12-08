@@ -1,15 +1,15 @@
-"""auth_engine.py: modul autentikasi (DENOOOO (cihuy))."""
+"""auth_engine.py: modul autentikasi dual-mode (Supabase PostgreSQL + SQLite)."""
 from __future__ import annotations
 
-import os
 import re
-import sqlite3
 import secrets
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Optional
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from engines.db import get_connection, init_db
 
 
 class AuthError(Exception):
@@ -30,63 +30,22 @@ OTP_LENGTH = 6
 
 
 class AuthManager:
-    """Pengelola akun dengan SQLite database."""
+    """Pengelola akun yang mendukung Supabase PostgreSQL dan SQLite."""
 
-    def __init__(self, db_path: str) -> None:
+    def __init__(self, db_path: str | None = None) -> None:
         self.db_path = db_path
-        db_dir = os.path.dirname(self.db_path)
-        if db_dir and not os.path.exists(db_dir):
-            os.makedirs(db_dir, exist_ok=True)
-            
-        self._init_db()
+        init_db(self.db_path)
 
     @contextmanager
     def _get_connection(self):
-        """Context manager yang menjamin koneksi SQLite selalu ditutup setelah digunakan."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        try:
-            yield conn
-        finally:
-            conn.close()
+        """Context manager koneksi mentah (kompatibel dengan tes unit SQLite lama)."""
+        with get_connection(self.db_path) as conn:
+            yield conn.raw
 
-    def _init_db(self) -> None:
-        """Inisialisasi tabel users, password_reset_tokens, dan otp_codes di SQLite."""
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    full_name TEXT NOT NULL,
-                    npm TEXT,
-                    is_ui_student BOOLEAN DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS password_reset_tokens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL,
-                    token TEXT UNIQUE NOT NULL,
-                    expires_at TIMESTAMP NOT NULL,
-                    used BOOLEAN DEFAULT 0
-                )
-            """)
-            
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS otp_codes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL,
-                    code TEXT NOT NULL,
-                    expires_at TIMESTAMP NOT NULL,
-                    used BOOLEAN DEFAULT 0
-                )
-            """)
-            conn.commit()
+    @contextmanager
+    def _db(self):
+        with get_connection(self.db_path) as conn:
+            yield conn
 
     def register_user(self, email: str, password: str, name: str = "", npm: Optional[str] = None) -> User:
         clean_email = email.strip().lower()
@@ -98,53 +57,106 @@ class AuthManager:
         if len(password) < 8:
             raise AuthError("Kata sandi minimal harus 8 karakter.")
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
-            if cursor.fetchone():
-                raise AuthError("Email sudah terdaftar. Silakan gunakan email lain atau masuk.")
+        with self._db() as db:
+            if db.fetchone("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,)):
+                raise AuthError("Email ini sudah terdaftar. Silakan masuk atau gunakan email lain.")
 
             is_ui = self.verify_sso_email(clean_email)
             hashed_pwd = generate_password_hash(password)
+            ui_val = bool(is_ui) if db.dialect == "postgres" else (1 if is_ui else 0)
 
-            cursor.execute("""
+            user_id = db.insert_returning_id(
+                """
                 INSERT INTO users (email, password_hash, full_name, npm, is_ui_student)
                 VALUES (?, ?, ?, ?, ?)
-            """, (clean_email, hashed_pwd, clean_name, npm, 1 if is_ui else 0))
-            conn.commit()
-
-            user_id = cursor.lastrowid
+                """,
+                (clean_email, hashed_pwd, clean_name, npm, ui_val),
+            )
+            db.commit()
 
         return User(
             user_id=user_id,
             email=clean_email,
             name=clean_name,
-            is_ui_student=is_ui
+            is_ui_student=is_ui,
         )
 
     def login_user(self, email: str, password: str) -> User:
         clean_email = email.strip().lower()
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
-            row = cursor.fetchone()
+        with self._db() as db:
+            row = db.fetchone("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
 
             if not row or not check_password_hash(row["password_hash"], password):
                 raise AuthError("Email atau kata sandi salah.")
 
             return User(
-                user_id=row["id"],
-                email=row["email"],
-                name=row["full_name"],
-                is_ui_student=bool(row["is_ui_student"])
+                user_id=int(row["id"]),
+                email=str(row["email"]),
+                name=str(row["full_name"]),
+                is_ui_student=bool(row["is_ui_student"]),
+            )
+
+    def change_password(self, user_id: int, old_password: str, new_password: str) -> bool:
+        if len(new_password) < 6:
+            raise AuthError("Kata sandi baru minimal 6 karakter.")
+
+        with self._db() as db:
+            row = db.fetchone("SELECT id, password_hash FROM users WHERE id = ?", (int(user_id),))
+            if not row or not row.get("password_hash"):
+                raise AuthError("Akun tidak ditemukan.")
+            if not check_password_hash(str(row["password_hash"]), old_password):
+                raise AuthError("Kata sandi lama tidak sesuai.")
+            new_hash = generate_password_hash(new_password)
+            db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, int(user_id)))
+            db.commit()
+        return True
+
+    def upsert_sso_user(self, email: str, name: str = "Mahasiswa UI", npm: Optional[str] = None) -> User:
+        clean_email = email.strip().lower()
+        clean_name = (name or "").strip() or (
+            "Mahasiswa UI" if clean_email.endswith("@ui.ac.id") else clean_email.split("@")[0].title()
+        )
+        with self._db() as db:
+            row = db.fetchone("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
+            ui_val = True if db.dialect == "postgres" else 1
+            if row:
+                u_name = str(row.get("full_name") or "")
+                target_name = clean_name if (not u_name or u_name.strip() in ("Mahasiswa", "User")) else u_name
+                db.execute(
+                    "UPDATE users SET full_name = ?, npm = COALESCE(?, npm), is_ui_student = ? WHERE id = ?",
+                    (target_name, npm, ui_val, int(row["id"])),
+                )
+                db.commit()
+                return User(
+                    user_id=int(row["id"]),
+                    email=str(row["email"]),
+                    name=target_name,
+                    is_ui_student=True,
+                )
+
+            dummy_password = secrets.token_urlsafe(16)
+            hashed_pwd = generate_password_hash(dummy_password)
+            user_id = db.insert_returning_id(
+                """
+                INSERT INTO users (email, password_hash, full_name, npm, is_ui_student)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (clean_email, hashed_pwd, clean_name, npm, ui_val),
+            )
+            db.commit()
+            return User(
+                user_id=user_id,
+                email=clean_email,
+                name=clean_name,
+                is_ui_student=True,
             )
 
     def verify_sso_email(self, email: str) -> bool:
         clean_email = email.strip().lower()
         if not clean_email or clean_email.count("@") != 1:
             return False
-        
+
         prefix, domain = clean_email.split("@")
         return bool(prefix) and domain == UI_EMAIL_DOMAIN.lstrip("@")
 
@@ -156,13 +168,16 @@ class AuthManager:
         otp_code = f"{secrets.randbelow(10**OTP_LENGTH):0{OTP_LENGTH}d}"
         expires_at = (datetime.now() + timedelta(minutes=5)).isoformat()
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
+        with self._db() as db:
+            used_false = False if db.dialect == "postgres" else 0
+            db.execute(
+                """
                 INSERT INTO otp_codes (email, code, expires_at, used)
-                VALUES (?, ?, ?, 0)
-            """, (clean_email, otp_code, expires_at))
-            conn.commit()
+                VALUES (?, ?, ?, ?)
+                """,
+                (clean_email, otp_code, expires_at, used_false),
+            )
+            db.commit()
 
         return otp_code
 
@@ -171,14 +186,17 @@ class AuthManager:
         clean_code = code.strip()
         now = datetime.now()
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
+        with self._db() as db:
+            used_false = False if db.dialect == "postgres" else 0
+            used_true = True if db.dialect == "postgres" else 1
+            row = db.fetchone(
+                """
                 SELECT id, expires_at FROM otp_codes
-                WHERE LOWER(email) = ? AND code = ? AND used = 0
+                WHERE LOWER(email) = ? AND code = ? AND used = ?
                 ORDER BY id DESC LIMIT 1
-            """, (clean_email, clean_code))
-            row = cursor.fetchone()
+                """,
+                (clean_email, clean_code, used_false),
+            )
 
             if not row:
                 return False
@@ -187,8 +205,8 @@ class AuthManager:
             if now > expires_at:
                 return False
 
-            cursor.execute("UPDATE otp_codes SET used = 1 WHERE id = ?", (row["id"],))
-            conn.commit()
+            db.execute("UPDATE otp_codes SET used = ? WHERE id = ?", (used_true, int(row["id"])))
+            db.commit()
             return True
 
     def verify_sso_ui(self, ui_email: str) -> User:
@@ -196,40 +214,8 @@ class AuthManager:
             raise AuthError("Bukan email domain mahasiswa Universitas Indonesia.")
 
         clean_email = ui_email.strip().lower()
-
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
-            row = cursor.fetchone()
-
-            if row:
-                cursor.execute("UPDATE users SET is_ui_student = 1 WHERE id = ?", (row["id"],))
-                conn.commit()
-                return User(
-                    user_id=row["id"],
-                    email=row["email"],
-                    name=row["full_name"],
-                    is_ui_student=True
-                )
-
-            default_name = clean_email.split("@")[0].replace(".", " ").title()
-            dummy_password = secrets.token_urlsafe(16)
-            hashed_pwd = generate_password_hash(dummy_password)
-
-            cursor.execute("""
-                INSERT INTO users (email, password_hash, full_name, is_ui_student)
-                VALUES (?, ?, ?, 1)
-            """, (clean_email, hashed_pwd, default_name))
-            conn.commit()
-
-            user_id = cursor.lastrowid
-
-            return User(
-                user_id=user_id,
-                email=clean_email,
-                name=default_name,
-                is_ui_student=True
-            )
+        default_name = clean_email.split("@")[0].replace(".", " ").title()
+        return self.upsert_sso_user(clean_email, name=default_name)
 
     def apply_student_discount(self, price: int, is_ui_student: bool) -> int:
         if is_ui_student:
@@ -239,20 +225,22 @@ class AuthManager:
     def generate_reset_token(self, email: str) -> str:
         clean_email = email.strip().lower()
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
-            if not cursor.fetchone():
+        with self._db() as db:
+            if not db.fetchone("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,)):
                 raise AuthError("Email tidak terdaftar dalam sistem.")
 
             token = secrets.token_urlsafe(32)
             expires_at = (datetime.now() + timedelta(minutes=15)).isoformat()
+            used_false = False if db.dialect == "postgres" else 0
 
-            cursor.execute("""
+            db.execute(
+                """
                 INSERT INTO password_reset_tokens (email, token, expires_at, used)
-                VALUES (?, ?, ?, 0)
-            """, (clean_email, token, expires_at))
-            conn.commit()
+                VALUES (?, ?, ?, ?)
+                """,
+                (clean_email, token, expires_at, used_false),
+            )
+            db.commit()
 
         return token
 
@@ -262,13 +250,16 @@ class AuthManager:
 
         now = datetime.now()
 
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
+        with self._db() as db:
+            used_false = False if db.dialect == "postgres" else 0
+            used_true = True if db.dialect == "postgres" else 1
+            row = db.fetchone(
+                """
                 SELECT id, email, expires_at FROM password_reset_tokens
-                WHERE token = ? AND used = 0
-            """, (token,))
-            row = cursor.fetchone()
+                WHERE token = ? AND used = ?
+                """,
+                (token, used_false),
+            )
 
             if not row:
                 raise AuthError("Token reset tidak valid atau sudah digunakan.")
@@ -278,8 +269,8 @@ class AuthManager:
                 raise AuthError("Token reset telah kedaluwarsa.")
 
             hashed_pwd = generate_password_hash(new_password)
-            cursor.execute("UPDATE users SET password_hash = ? WHERE LOWER(email) = ?", (hashed_pwd, row["email"].lower()))
-            cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
-            conn.commit()
+            db.execute("UPDATE users SET password_hash = ? WHERE LOWER(email) = ?", (hashed_pwd, str(row["email"]).lower()))
+            db.execute("UPDATE password_reset_tokens SET used = ? WHERE id = ?", (used_true, int(row["id"])))
+            db.commit()
 
         return True

@@ -1126,6 +1126,17 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .input {
 .profile-shell {
   display: grid;
   gap: 24px;
+  padding-top: clamp(44px, 6vw, 72px);
+}
+
+.profile-shell .cart-empty-card {
+  margin-top: clamp(16px, 3vw, 32px);
+}
+
+@media (max-width: 768px) {
+  .profile-shell {
+    padding-top: 36px;
+  }
 }
 
 .profile-hero {

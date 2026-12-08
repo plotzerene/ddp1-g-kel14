@@ -1,0 +1,29 @@
+# Jangan sertakan test, docs, script dev, DB lokal, atau aset mentah besar ke bundle Vercel (< 250 MB)
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.claude/
+.agents/
+.DS_Store
+
+tests/
+docs/
+scripts/
+instance/
+bajuadat/
+inspirasilanding/
+reference_assets/
+tools/
+compress_learning/
+promo_video/
+
+# Salinan lokal hasil sync (berisi video mp4 besar) & model 3D mentah/cadangan
+app/static/reference_assets/
+app/static/models/gbk_exterior_optimized.glb
+app/static/models/cinema_theater_lounge_sofa/scene.bin
+app/static/models/cinema_theater_lounge_sofa/scene.gltf
+app/static/models/cinemamovie_theater_interior/cinema.glb

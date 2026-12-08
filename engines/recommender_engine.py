@@ -1,26 +1,103 @@
-"""recommender_engine.py: Content-Based Filtering Movie Recommender dengan Scikit-learn.
+"""recommender_engine.py: Content-Based Filtering Movie Recommender (Pure Python).
 
-Fitur film yang digabung lewat scipy.sparse.hstack terboboti:
-- Genre (MultiLabelBinarizer, bobot dominan 2.6)
-- Sinopsis + Keywords + Sutradara + Cast (TfidfVectorizer, bobot 1.35)
-- Era/Dekade rilis & Rating IMDb ternormalisasi (MinMaxScaler, bobot 0.65)
+Implementasi ringan tanpa numpy/scipy/scikit-learn agar bundle Vercel Serverless
+jauh di bawah batas 250 MB, tetap 100% matematis ekuivalen dengan:
+- Genre (MultiLabelBinarizer one-hot, bobot dominan 2.6)
+- Sinopsis + Keywords + Sutradara + Cast (TF-IDF 1-2 ngram L2-normalized, bobot 1.35)
+- Era/Dekade rilis & Rating IMDb (MinMaxScaler [0, 1], bobot 0.65)
+- Cosine similarity
 """
 from __future__ import annotations
 
+import math
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
-
-import numpy as np
-from scipy.sparse import csr_matrix, hstack
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.preprocessing import MinMaxScaler, MultiLabelBinarizer
 
 from engines.catalog_engine import active_catalog_path, load_catalog, resolve_poster_url
 
 WEIGHT_GENRE = 2.6
 WEIGHT_TEXT = 1.35
 WEIGHT_META = 0.65
+
+_TOKEN_RE = re.compile(r"(?u)\b\w\w+\b")
+
+# Ringkasan English stop words setara sklearn.feature_extraction.text.ENGLISH_STOP_WORDS
+_ENGLISH_STOP_WORDS: frozenset[str] = frozenset({
+    "a", "about", "above", "across", "after", "afterwards", "again", "against", "all",
+    "almost", "alone", "along", "already", "also", "although", "always", "am", "among",
+    "amongst", "amoungst", "amount", "an", "and", "another", "any", "anyhow", "anyone",
+    "anything", "anyway", "anywhere", "are", "around", "as", "at", "back", "be", "became",
+    "because", "become", "becomes", "becoming", "been", "before", "beforehand", "behind",
+    "being", "below", "beside", "besides", "between", "beyond", "bill", "both", "bottom",
+    "but", "by", "call", "can", "cannot", "cant", "co", "con", "could", "couldnt", "cry",
+    "de", "describe", "detail", "do", "done", "down", "due", "during", "each", "eg", "eight",
+    "either", "eleven", "else", "elsewhere", "empty", "enough", "etc", "even", "ever",
+    "every", "everyone", "everything", "everywhere", "except", "few", "fifteen", "fifty",
+    "fill", "find", "fire", "first", "five", "for", "former", "formerly", "forty", "found",
+    "four", "from", "front", "full", "further", "get", "give", "go", "had", "has", "hasnt",
+    "have", "he", "hence", "her", "here", "hereafter", "hereby", "herein", "hereupon",
+    "hers", "herself", "him", "himself", "his", "how", "however", "hundred", "i", "ie", "if",
+    "in", "inc", "indeed", "interest", "into", "is", "it", "its", "itself", "keep", "last",
+    "latter", "latterly", "least", "less", "ltd", "made", "many", "may", "me", "meanwhile",
+    "might", "mill", "mine", "more", "moreover", "most", "mostly", "move", "much", "must",
+    "my", "myself", "name", "namely", "neither", "never", "nevertheless", "next", "nine",
+    "no", "nobody", "none", "noone", "nor", "not", "nothing", "now", "nowhere", "of", "off",
+    "often", "on", "once", "one", "only", "onto", "or", "other", "others", "otherwise",
+    "our", "ours", "ourselves", "out", "over", "own", "part", "per", "perhaps", "please",
+    "put", "rather", "re", "same", "see", "seem", "seemed", "seeming", "seems", "serious",
+    "several", "she", "should", "show", "side", "since", "sincere", "six", "sixty", "so",
+    "some", "somehow", "someone", "something", "sometime", "sometimes", "somewhere", "still",
+    "such", "system", "take", "ten", "than", "that", "the", "their", "them", "themselves",
+    "then", "thence", "there", "thereafter", "thereby", "therefore", "therein", "thereupon",
+    "these", "they", "thick", "thin", "third", "this", "those", "though", "three", "through",
+    "throughout", "thru", "thus", "to", "together", "too", "top", "toward", "towards",
+    "twelve", "twenty", "two", "un", "under", "until", "up", "upon", "us", "very", "via",
+    "was", "we", "well", "were", "what", "whatever", "when", "whence", "whenever", "where",
+    "whereafter", "whereas", "whereby", "wherein", "whereupon", "wherever", "whether",
+    "which", "while", "whither", "who", "whoever", "whole", "whom", "whose", "why", "will",
+    "with", "within", "without", "would", "yet", "you", "your", "yours", "yourself",
+    "yourselves",
+})
+
+
+class _SparseFeatureMatrix:
+    """Matriks fitur sparse ringan dengan atribut .shape kompatibel dengan tes."""
+
+    def __init__(self, rows: list[dict[int, float]], n_cols: int) -> None:
+        self.rows = rows
+        self.shape = (len(rows), n_cols)
+        self.norms = [
+            math.sqrt(sum(v * v for v in row.values()))
+            for row in rows
+        ]
+
+    def cosine_similarities(self, user_vec: dict[int, float]) -> list[float]:
+        u_norm = math.sqrt(sum(v * v for v in user_vec.values()))
+        if u_norm <= 0.0:
+            return [0.0] * len(self.rows)
+        sims: list[float] = []
+        for row, r_norm in zip(self.rows, self.norms):
+            if r_norm <= 0.0:
+                sims.append(0.0)
+                continue
+            if len(user_vec) <= len(row):
+                dot = sum(val * row.get(col, 0.0) for col, val in user_vec.items())
+            else:
+                dot = sum(val * user_vec.get(col, 0.0) for col, val in row.items())
+            sims.append(dot / (u_norm * r_norm))
+        return sims
+
+
+def _tokenize_ngrams(text: str) -> list[str]:
+    tokens = [t for t in _TOKEN_RE.findall(text.lower()) if t not in _ENGLISH_STOP_WORDS]
+    if not tokens:
+        return []
+    ngrams = list(tokens)
+    for i in range(len(tokens) - 1):
+        ngrams.append(f"{tokens[i]} {tokens[i + 1]}")
+    return ngrams
 
 
 def _age_rank(age_rating: str | None) -> int:
@@ -64,33 +141,110 @@ class MovieRecommender:
     def __init__(self, movies: list[dict[str, Any]]) -> None:
         self.movies = list(movies)
         self.id_to_idx: dict[str, int] = {m["id"]: i for i, m in enumerate(self.movies)}
+        n_docs = len(self.movies)
 
+        # 1. Genre one-hot (MultiLabelBinarizer)
         genre_lists = [list(m.get("genres") or ["Drama"]) for m in self.movies]
-        self.mlb = MultiLabelBinarizer()
-        genre_mat = csr_matrix(self.mlb.fit_transform(genre_lists).astype(np.float64)) * WEIGHT_GENRE
+        self._genre_classes: list[str] = sorted({g for gl in genre_lists for g in gl})
+        self._genre_to_col: dict[str, int] = {g: i for i, g in enumerate(self._genre_classes)}
+        self._genre_dim = len(self._genre_classes)
 
-        corpus = [_movie_text_corpus(m) for m in self.movies]
-        self.tfidf = TfidfVectorizer(max_features=1500, ngram_range=(1, 2), stop_words="english")
-        text_mat = self.tfidf.fit_transform(corpus) * WEIGHT_TEXT
+        # 2. TF-IDF (ngram 1-2, max_features=1500, smooth_idf=True, L2 norm)
+        doc_term_counts: list[Counter[str]] = [Counter(_tokenize_ngrams(_movie_text_corpus(m))) for m in self.movies]
+        total_tf: Counter[str] = Counter()
+        doc_freq: Counter[str] = Counter()
+        for counts in doc_term_counts:
+            total_tf.update(counts)
+            for term in counts:
+                doc_freq[term] += 1
 
-        meta_raw = np.array(
-            [
-                [
-                    float((int(m.get("year") or 2020) // 10) * 10),
-                    float(m.get("imdb_rating") or m.get("rating") or 7.5),
-                ]
-                for m in self.movies
-            ],
-            dtype=np.float64,
-        )
-        self.scaler = MinMaxScaler()
-        meta_scaled = self.scaler.fit_transform(meta_raw) * WEIGHT_META
-        meta_mat = csr_matrix(meta_scaled)
+        top_terms = sorted(total_tf.items(), key=lambda item: (-item[1], item[0]))[:1500]
+        vocab_terms = sorted(term for term, _ in top_terms)
+        term_to_col = {term: self._genre_dim + i for i, term in enumerate(vocab_terms)}
+        idf = {term: math.log((1.0 + n_docs) / (1.0 + doc_freq[term])) + 1.0 for term in vocab_terms}
+        self._text_dim = len(vocab_terms)
 
-        self.feature_matrix: csr_matrix = hstack([genre_mat, text_mat, meta_mat]).tocsr()
-        self._genre_dim = genre_mat.shape[1]
-        self._text_dim = text_mat.shape[1]
-        self._meta_dim = meta_mat.shape[1]
+        # 3. Meta MinMaxScaler (decade, imdb_rating)
+        decades = [float((int(m.get("year") or 2020) // 10) * 10) for m in self.movies]
+        ratings = [float(m.get("imdb_rating") or m.get("rating") or 7.5) for m in self.movies]
+        min_d, max_d = (min(decades), max(decades)) if decades else (2020.0, 2020.0)
+        min_r, max_r = (min(ratings), max(ratings)) if ratings else (7.5, 7.5)
+        span_d = (max_d - min_d) or 1.0
+        span_r = (max_r - min_r) or 1.0
+        self._meta_dim = 2
+
+        meta_offset = self._genre_dim + self._text_dim
+        total_cols = meta_offset + self._meta_dim
+
+        rows: list[dict[int, float]] = []
+        for idx in range(n_docs):
+            vec: dict[int, float] = {}
+            for g in genre_lists[idx]:
+                col = self._genre_to_col.get(g)
+                if col is not None:
+                    vec[col] = WEIGHT_GENRE
+
+            # L2-normalized TF-IDF
+            raw_tfidf: dict[int, float] = {}
+            norm_sq = 0.0
+            for term, tf in doc_term_counts[idx].items():
+                col = term_to_col.get(term)
+                if col is not None:
+                    val = float(tf) * idf[term]
+                    raw_tfidf[col] = val
+                    norm_sq += val * val
+            if norm_sq > 0.0:
+                inv_norm = WEIGHT_TEXT / math.sqrt(norm_sq)
+                for col, val in raw_tfidf.items():
+                    vec[col] = val * inv_norm
+
+            # Scaled meta
+            d_scaled = ((decades[idx] - min_d) / span_d) * WEIGHT_META if max_d > min_d else 0.0
+            r_scaled = ((ratings[idx] - min_r) / span_r) * WEIGHT_META if max_r > min_r else 0.0
+            if d_scaled:
+                vec[meta_offset] = d_scaled
+            if r_scaled:
+                vec[meta_offset + 1] = r_scaled
+            rows.append(vec)
+
+        self.feature_matrix = _SparseFeatureMatrix(rows, total_cols)
+
+    def _build_user_vector(
+        self,
+        liked_ids: list[str],
+        fav_genres: list[str],
+    ) -> dict[int, float] | None:
+        user_vec: dict[int, float] = {}
+        has_signal = False
+
+        if liked_ids:
+            has_signal = True
+            inv_n = 1.0 / len(liked_ids)
+            for mid in liked_ids:
+                row = self.feature_matrix.rows[self.id_to_idx[mid]]
+                for col, val in row.items():
+                    user_vec[col] = user_vec.get(col, 0.0) + val * inv_n
+
+        if fav_genres:
+            known_classes = {c.lower(): c for c in self._genre_classes}
+            matched_genres = [known_classes[g.lower()] for g in fav_genres if g.lower() in known_classes]
+            if matched_genres:
+                has_signal = True
+                scale = 0.75 if liked_ids else 1.0
+                for g in matched_genres:
+                    col = self._genre_to_col[g]
+                    user_vec[col] = user_vec.get(col, 0.0) + WEIGHT_GENRE * scale
+                meta_offset = self._genre_dim + self._text_dim
+                user_vec[meta_offset] = user_vec.get(meta_offset, 0.0) + (0.5 * WEIGHT_META * scale)
+                user_vec[meta_offset + 1] = user_vec.get(meta_offset + 1, 0.0) + (0.75 * WEIGHT_META * scale)
+
+        return user_vec if has_signal else None
+
+    def _compute_sims(self, liked_ids: list[str], fav_genres: list[str]) -> list[float]:
+        user_vec = self._build_user_vector(liked_ids, fav_genres)
+        if user_vec is not None:
+            return self.feature_matrix.cosine_similarities(user_vec)
+        return [float(m.get("imdb_rating") or m.get("rating") or 7.0) / 10.0 for m in self.movies]
 
     def _build_reason(
         self,
@@ -140,33 +294,7 @@ class MovieRecommender:
         fav_genres = [str(g).strip() for g in (favorite_genres or []) if str(g).strip()]
         liked_set = set(liked_ids)
 
-        # Bangun vektor profil user
-        profile_parts: list[np.ndarray] = []
-        if liked_ids:
-            liked_indices = [self.id_to_idx[mid] for mid in liked_ids]
-            liked_mean = np.asarray(self.feature_matrix[liked_indices].mean(axis=0)).ravel()
-            profile_parts.append(liked_mean * 1.0)
-
-        if fav_genres:
-            known_classes = {c.lower(): c for c in self.mlb.classes_}
-            matched_genres = [known_classes[g.lower()] for g in fav_genres if g.lower() in known_classes]
-            if matched_genres:
-                g_vec = self.mlb.transform([matched_genres]).astype(np.float64).ravel() * WEIGHT_GENRE
-                full_g_vec = np.zeros(self.feature_matrix.shape[1], dtype=np.float64)
-                full_g_vec[: self._genre_dim] = g_vec
-                # Beri nilai netral untuk slot meta (era & rating) agar cosine similarity tetap seimbang
-                full_g_vec[self._genre_dim + self._text_dim :] = np.array([0.5, 0.75]) * WEIGHT_META
-                profile_parts.append(full_g_vec * (0.75 if liked_ids else 1.0))
-
-        if profile_parts:
-            user_vec = np.sum(profile_parts, axis=0).reshape(1, -1)
-            sims = cosine_similarity(user_vec, self.feature_matrix).ravel()
-        else:
-            # Fallback untuk user tanpa preferensi: urutkan berdasarkan rating IMDb
-            sims = np.array(
-                [float(m.get("imdb_rating") or m.get("rating") or 7.0) / 10.0 for m in self.movies],
-                dtype=np.float64,
-            )
+        sims = self._compute_sims(liked_ids, fav_genres)
 
         liked_movies = [self.movies[self.id_to_idx[mid]] for mid in liked_ids]
         scored: list[tuple[float, dict[str, Any]]] = []
@@ -192,7 +320,6 @@ class MovieRecommender:
 
         results: list[dict[str, Any]] = []
         for sim_val, movie in scored[: max(1, int(limit))]:
-            # Kalibrasi skor persentase yang realistis (0-99%)
             normalized = max(0.0, min(1.0, sim_val / max(top_sim, 0.55)))
             match_score = int(round(58 + normalized * 40)) if (liked_ids or fav_genres) else int(round(min(96, float(movie.get("imdb_rating") or 7.5) * 10)))
             match_score = max(0, min(99, match_score))
@@ -202,16 +329,55 @@ class MovieRecommender:
                 "title": movie["title"],
                 "year": movie.get("year") or 2024,
                 "genres": list(movie.get("genres") or []),
-                "age_rating": movie.get("age_rating") or "13+",
+                "age_rating": movie.get("age_rating") or "R13+",
                 "imdb_rating": round(float(movie.get("imdb_rating") or movie.get("rating") or 7.5), 1),
                 "duration": movie.get("duration") or "115 Menit",
                 "director": movie.get("director") or "",
+                "status": movie.get("status") or "now_playing",
                 "poster_url": resolve_poster_url(movie),
                 "match_score": match_score,
                 "reason": self._build_reason(movie, match_score, liked_movies, fav_genres),
             })
 
         return results
+
+    def score_movies(
+        self,
+        movie_ids: list[str],
+        *,
+        liked_movie_ids: list[str] | None = None,
+        favorite_genres: list[str] | None = None,
+        age: int | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Hitung skor kecocokan & kelayakan usia untuk daftar slug tertentu (auto-sorting Lagi Tayang)."""
+        if not self.movies:
+            return {}
+
+        liked_ids = [mid for mid in (liked_movie_ids or []) if mid in self.id_to_idx]
+        fav_genres = [str(g).strip() for g in (favorite_genres or []) if str(g).strip()]
+        sims = self._compute_sims(liked_ids, fav_genres)
+
+        valid_sims = [float(sims[self.id_to_idx[mid]]) for mid in movie_ids if mid in self.id_to_idx]
+        top_sim = max(valid_sims, default=1.0)
+        top_sim = top_sim if top_sim > 0 else 1.0
+
+        out: dict[str, dict[str, Any]] = {}
+        for mid in movie_ids:
+            idx = self.id_to_idx.get(mid)
+            if idx is None:
+                continue
+            movie = self.movies[idx]
+            allowed = _is_age_allowed(movie.get("age_rating"), age)
+            raw_sim = float(sims[idx])
+            if age is not None and age < 13 and _age_rank(movie.get("age_rating")) == 0:
+                raw_sim += 0.08
+            normalized = max(0.0, min(1.0, raw_sim / max(top_sim, 0.55)))
+            score = int(round(58 + normalized * 40)) if (liked_ids or fav_genres) else int(round(min(96, float(movie.get("imdb_rating") or 7.5) * 10)))
+            out[mid] = {
+                "match_score": max(0, min(99, score)),
+                "age_allowed": allowed,
+            }
+        return out
 
 
 _ENGINE_CACHE: dict[str, Any] = {"path": None, "mtime": None, "instance": None}
@@ -241,4 +407,19 @@ def recommend_movies(
         favorite_genres=favorite_genres,
         age=age,
         limit=limit,
+    )
+
+
+def score_movies(
+    movie_ids: list[str],
+    *,
+    liked_movie_ids: list[str] | None = None,
+    favorite_genres: list[str] | None = None,
+    age: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    return get_recommender().score_movies(
+        movie_ids,
+        liked_movie_ids=liked_movie_ids,
+        favorite_genres=favorite_genres,
+        age=age,
     )

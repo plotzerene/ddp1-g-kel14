@@ -54,6 +54,14 @@ function syncEventCard(layout) {
   const dtEl = $('event-card-datetime');
   const posterEl = $('event-card-poster');
   const badgeEl = $('pov-card-badge');
+  const trailerBtn = $('btn-watch-trailer');
+
+  if (trailerBtn) {
+    const embedUrl = (layout.media && layout.media.trailer_embed) || '';
+    trailerBtn.hidden = !(layout.kind === 'cinema' && embedUrl);
+    trailerBtn.dataset.trailerEmbed = embedUrl;
+    trailerBtn.dataset.trailerTitle = layout.event ? layout.event.title : layout.name;
+  }
 
   if (kindEl) kindEl.textContent = isConcert ? 'Konser Live' : 'Sedang Tayang';
   if (titleEl) titleEl.textContent = layout.event ? layout.event.title : layout.name;
@@ -1959,22 +1967,144 @@ function syncTimelapseWeatherBadge(phase) {
   if (iconEl) iconEl.innerHTML = CONCERT_PHASE_ICON[phase] || CONCERT_PHASE_ICON.peak_show;
 }
 
+const TIMELAPSE_CLOCKWISE = ['open_gate', 'golden_hour', 'transition_rain', 'peak_show'];
+const TIMELAPSE_COORDS = {
+  open_gate: { col: 0, row: 0 },
+  golden_hour: { col: 1, row: 0 },
+  transition_rain: { col: 1, row: 1 },
+  peak_show: { col: 0, row: 1 },
+};
+let timelapseIntervalId = null;
+let timelapseAutoPlaying = true;
+let timelapseCurrentPhase = 'open_gate';
+
+function stopConcertTimelapseAuto() {
+  if (timelapseIntervalId) {
+    window.clearInterval(timelapseIntervalId);
+    timelapseIntervalId = null;
+  }
+}
+
+function positionTimelapseSlider(phase) {
+  const pill = $('timelapse-slider-pill');
+  if (!pill) return;
+  const pos = TIMELAPSE_COORDS[phase] || TIMELAPSE_COORDS.open_gate;
+  const tx = pos.col === 1 ? 'calc(100% + 4px)' : '0px';
+  const ty = pos.row === 1 ? 'calc(100% + 4px)' : '0px';
+  pill.style.transform = `translate3d(${tx}, ${ty}, 0)`;
+}
+
+function restartTimelapseProgress(active) {
+  const prog = $('timelapse-progress');
+  if (!prog) return;
+  prog.classList.remove('is-running');
+  if (!active) return;
+  void prog.offsetWidth;
+  prog.classList.add('is-running');
+}
+
+function applyConcertPhaseUI(phase) {
+  const bar = $('concert-timelapse-bar');
+  if (!bar) return;
+  timelapseCurrentPhase = phase;
+  const buttons = bar.querySelectorAll('[data-concert-phase]');
+  buttons.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.concertPhase === phase));
+  });
+  positionTimelapseSlider(phase);
+  syncTimelapseWeatherBadge(phase);
+  if (scene && typeof scene.setConcertPhase === 'function') {
+    scene.setConcertPhase(phase);
+  }
+}
+
+function initVizTrailerModal() {
+  const btn = $('btn-watch-trailer');
+  const modal = $('viz-trailer-modal');
+  const iframe = $('viz-trailer-iframe');
+  const titleEl = $('viz-trailer-title');
+  if (!btn || !modal || !iframe) return;
+
+  const closeModal = () => {
+    modal.hidden = true;
+    iframe.src = '';
+  };
+
+  btn.addEventListener('click', () => {
+    const embed = btn.dataset.trailerEmbed || '';
+    if (!embed) return;
+    if (titleEl) titleEl.textContent = `Trailer: ${btn.dataset.trailerTitle || 'Film'}`;
+    const sep = embed.includes('?') ? '&' : '?';
+    iframe.src = `${embed}${sep}autoplay=1&rel=0`;
+    modal.hidden = false;
+  });
+
+  modal.querySelectorAll('[data-viz-trailer-close]').forEach((el) => {
+    el.addEventListener('click', closeModal);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.hidden) closeModal();
+  });
+}
+
 function initConcertTimelapse() {
+  initVizTrailerModal();
   const bar = $('concert-timelapse-bar');
   if (!bar) return;
   const buttons = bar.querySelectorAll('[data-concert-phase]');
-  const active = bar.querySelector('[data-concert-phase][aria-pressed="true"]');
-  syncTimelapseWeatherBadge((active && active.dataset.concertPhase) || 'peak_show');
+  const toggleBtn = $('btn-timelapse-toggle');
+  const toggleLbl = $('timelapse-toggle-label');
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const syncToggleUI = () => {
+    if (toggleBtn) toggleBtn.setAttribute('aria-pressed', String(timelapseAutoPlaying));
+    if (toggleLbl) toggleLbl.textContent = timelapseAutoPlaying ? 'Auto' : 'Jeda';
+    restartTimelapseProgress(timelapseAutoPlaying && !reducedMotion && !bar.hidden && !isWayfindingModeActive());
+  };
+
+  const startAuto = () => {
+    stopConcertTimelapseAuto();
+    if (reducedMotion || bar.hidden || isWayfindingModeActive() || !timelapseAutoPlaying) {
+      restartTimelapseProgress(false);
+      return;
+    }
+    restartTimelapseProgress(true);
+    timelapseIntervalId = window.setInterval(() => {
+      if (document.hidden || bar.hidden || isWayfindingModeActive()) return;
+      const idx = TIMELAPSE_CLOCKWISE.indexOf(timelapseCurrentPhase);
+      const nextPhase = TIMELAPSE_CLOCKWISE[(idx + 1) % TIMELAPSE_CLOCKWISE.length];
+      applyConcertPhaseUI(nextPhase);
+      restartTimelapseProgress(true);
+    }, 4500);
+  };
+
+  timelapseAutoPlaying = !reducedMotion;
+  applyConcertPhaseUI('open_gate');
+  syncToggleUI();
+  startAuto();
+
   buttons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const phase = btn.dataset.concertPhase || 'peak_show';
-      buttons.forEach((other) => other.setAttribute('aria-pressed', String(other === btn)));
-      syncTimelapseWeatherBadge(phase);
-      if (scene && typeof scene.setConcertPhase === 'function') {
-        scene.setConcertPhase(phase);
-      }
+      const phase = btn.dataset.concertPhase || 'open_gate';
+      timelapseAutoPlaying = false;
+      stopConcertTimelapseAuto();
+      applyConcertPhaseUI(phase);
+      syncToggleUI();
     });
   });
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      timelapseAutoPlaying = !timelapseAutoPlaying;
+      syncToggleUI();
+      if (timelapseAutoPlaying) startAuto();
+      else stopConcertTimelapseAuto();
+    });
+  }
+
+  window.addEventListener('pagehide', stopConcertTimelapseAuto);
+  window.addEventListener('beforeunload', stopConcertTimelapseAuto);
 }
 
 /* •••••••••••• */

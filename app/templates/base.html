@@ -10,7 +10,9 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="{{ theme_color | default('#0F0F23') }}">
   <title>{% block title %}Tiket{% endblock %} · titiket.com</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23006875'/%3E%3Cpath d='M5 16s4-7.5 11-7.5S27 16 27 16s-4 7.5-11 7.5S5 16 5 16z' fill='none' stroke='%23F8FAFC' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='16' r='3.2' fill='%23FACC15'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon-32x32.png') }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">
   <script>
     /* Tema yang disimpan dipasang sebelum CSS dimuat, supaya halaman tidak berkedip dan konsisten di seluruh sesi. */
     (function () {
@@ -112,20 +114,19 @@
           <span class="brand-logo__tld">com</span>
         </a>
         <div class="nav-location-wrap">
-          <label class="nav-location" aria-label="Pilih lokasi kota">
+          <button type="button" class="nav-location nav-location--trigger liquid-glass-pill" id="nav-city-trigger" data-open-location-sheet aria-label="Pilih lokasi kota">
             <svg class="icon icon--sm nav-location__pin" aria-hidden="true"><use href="#i-pin"/></svg>
-            <select id="city-selector" aria-label="Lokasi">
-              <option value="JABODETABEK">JABODETABEK</option>
-              <option value="BANDUNG">BANDUNG</option>
-              <option value="SURABAYA">SURABAYA</option>
-              <option value="MALANG">MALANG</option>
-              <option value="YOGYAKARTA">YOGYAKARTA</option>
-              <option value="MAKASSAR">MAKASSAR</option>
-            </select>
-          </label>
-          <button type="button" class="nav-location-sheet-btn" data-open-location-sheet aria-label="Atur wilayah lokasi" title="Atur Wilayah Lokasi">
-            <svg class="icon icon--xs" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+            <span class="nav-location__label" id="nav-city-label" data-city-label>{{ user_city or 'JABODETABEK' }}</span>
+            <span class="nav-location__caret" aria-hidden="true">&#9662;</span>
           </button>
+          <select id="city-selector" hidden aria-hidden="true" tabindex="-1">
+            <option value="JABODETABEK">JABODETABEK</option>
+            <option value="BANDUNG">BANDUNG</option>
+            <option value="SURABAYA">SURABAYA</option>
+            <option value="MALANG">MALANG</option>
+            <option value="YOGYAKARTA">YOGYAKARTA</option>
+            <option value="MAKASSAR">MAKASSAR</option>
+          </select>
         </div>
       </div>
 
@@ -379,10 +380,10 @@
         </button>
       </div>
       <div class="location-sheet__body">
-        <p class="location-sheet__lead">Tetapkan Wilayahmu untuk Rekomendasi Event Terdekat</p>
+        <p class="location-sheet__lead">Pilih kota untuk jadwal Cinema XXI dan acara terdekat</p>
         <div class="location-sheet__status">
           <span class="location-sheet__dot" aria-hidden="true"></span>
-          <span>Lokasi Terdeteksi: Indonesia (Jabodetabek / GBK Area)</span>
+          <span>Lokasi aktif: <strong id="location-sheet-active-city">{{ user_city or 'JABODETABEK' }}</strong></span>
         </div>
         <div class="location-sheet__grid" role="radiogroup" aria-label="Pilih kota">
           {% for code, desc in [
@@ -415,6 +416,7 @@
   <div class="page-fade-curtain" id="page-fade-curtain" aria-hidden="true"></div>
   {% block assistant %}{% include "components/assistant.html" %}{% endblock %}
   <script src="{{ url_for('static', filename='js/auth_modal.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/city_sync.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/theme.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/assistant.js') }}" defer></script>
   {% block scripts %}{% endblock %}

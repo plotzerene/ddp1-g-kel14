@@ -1,11 +1,8 @@
-"""Halo guis :) (deno)"""
-
+"""routes.py (auth): Register, Login, SSO UI, Reset & Change Password (Supabase PostgreSQL + SQLite)."""
 from __future__ import annotations
 
 import re
-import sqlite3
 from flask import Blueprint, flash, request, jsonify, session, redirect, url_for, current_app
-from werkzeug.security import check_password_hash, generate_password_hash
 from engines.auth_engine import AuthManager, AuthError, User
 
 from ...shared_state import set_current_user, AUTH_SESSION_KEY
@@ -14,27 +11,26 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def _get_db_paths() -> list[str]:
-    paths = []
+    paths: list[str] = []
     try:
         if current_app:
-            for k in ["DATABASE_PATH", "DATABASE", "DB_PATH", "SQLITE_DB"]:
+            for k in ("DATABASE_PATH", "DATABASE", "DB_PATH", "SQLITE_DB"):
                 v = current_app.config.get(k)
                 if v and isinstance(v, str) and v not in paths:
                     paths.append(v)
     except Exception:
         pass
-    if "instance/titiket.db" not in paths:
-        paths.append("instance/titiket.db")
     return paths
 
 
-def get_auth_manager() -> AuthManager:
+def get_auth_manager(db_path: str | None = None) -> AuthManager:
+    if db_path is not None:
+        return AuthManager(db_path)
     paths = _get_db_paths()
-    return AuthManager(paths[0])
+    return AuthManager(paths[0] if paths else None)
 
 
 def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool = False, npm: str | None = None):
-    # Jika name belum mencantumkan NPM dan npm tersedia, format nama agar menampilkan NPM
     display_name = name
     if is_ui_student and npm and f"({npm})" not in name:
         display_name = f"{name} ({npm})"
@@ -48,7 +44,7 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
         "npm": npm,
         "is_ui_student": is_ui_student,
     }
-    
+
     set_current_user(user_dict)
     session[AUTH_SESSION_KEY] = user_dict
 
@@ -63,107 +59,12 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
     session["user"] = user_dict
 
 
-def _sync_user_to_all_dbs(
-    email: str,
-    password: str = "password123",
-    name: str = "",
-    npm: str | None = None,
-    is_ui_student: int | None = None,
-) -> User:
-    clean_email = email.strip().lower()
-    clean_name = (name or "").strip() or (
-        "Mahasiswa UI" if clean_email.endswith("@ui.ac.id") else clean_email.split("@")[0].title()
-    )
-    hashed_pwd = generate_password_hash(password)
-
-    if is_ui_student is None:
-        is_ui = 1 if (clean_email.endswith("@ui.ac.id") or "ui.ac.id" in clean_email) else 0
-    else:
-        is_ui = 1 if is_ui_student else 0
-
-    paths = _get_db_paths()
-    primary_user = None
-
-    for path in paths:
-        try:
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT,
-                    full_name TEXT,
-                    npm TEXT,
-                    is_ui_student INTEGER DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-
-            cursor.execute("PRAGMA table_info(users)")
-            cols = [c[1] for c in cursor.fetchall()]
-
-            pwd_col = "password_hash" if "password_hash" in cols else ("password" if "password" in cols else "password_hash")
-            name_col = "full_name" if "full_name" in cols else ("name" if "name" in cols else "full_name")
-
-            cursor.execute(f"SELECT id, email, {name_col}, is_ui_student FROM users WHERE LOWER(email) = ?", (clean_email,))
-            row = cursor.fetchone()
-
-            if row:
-                u_id, u_email, u_name, u_ui = row[0], row[1], row[2], row[3]
-                # Jika nama di database masih "Mahasiswa" atau "User", perbarui otomatis ke clean_name ("Mahasiswa UI")
-                target_name = clean_name if (not u_name or u_name.strip() in ("Mahasiswa", "User")) else u_name
-                try:
-                    cursor.execute(f"UPDATE users SET {pwd_col} = ?, {name_col} = ?, is_ui_student = ? WHERE id = ?", (hashed_pwd, target_name, is_ui, u_id))
-                    conn.commit()
-                except Exception:
-                    pass
-                conn.close()
-                res_user = User(user_id=u_id, email=u_email, name=target_name, is_ui_student=bool(u_ui or is_ui))
-            else:
-                insert_cols = ["email", pwd_col, name_col]
-                insert_vals = [clean_email, hashed_pwd, clean_name]
-
-                if "npm" in cols and npm is not None:
-                    insert_cols.append("npm")
-                    insert_vals.append(npm)
-                if "is_ui_student" in cols:
-                    insert_cols.append("is_ui_student")
-                    insert_vals.append(is_ui)
-
-                placeholders = ", ".join(["?"] * len(insert_vals))
-                col_names = ", ".join(insert_cols)
-
-                cursor.execute(f"INSERT INTO users ({col_names}) VALUES ({placeholders})", insert_vals)
-                conn.commit()
-                u_id = cursor.lastrowid
-                conn.close()
-                res_user = User(user_id=u_id, email=clean_email, name=clean_name, is_ui_student=bool(is_ui))
-
-            if primary_user is None:
-                primary_user = res_user
-
-        except Exception:
-            pass
-
-    if primary_user is None:
-        primary_user = User(
-            user_id=1,
-            email=clean_email,
-            name=clean_name,
-            is_ui_student=bool(is_ui),
-        )
-
-    return primary_user
-
-
 @auth_bp.route("/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True) or request.form or request.values or {}
     email = str(data.get("email") or "").strip()
     password = str(data.get("password") or "")
-    full_name = data.get("full_name") or data.get("name") or (email.split("@")[0].title() if email else "User")
+    full_name = str(data.get("full_name") or data.get("name") or (email.split("@")[0].title() if email else "User")).strip()
     npm = data.get("npm")
 
     if not email or not re.match(r"^[^@]+@[^@]+\.[^@]+$", email):
@@ -175,26 +76,30 @@ def register():
     am = get_auth_manager()
     try:
         user = am.register_user(email=email, password=password, name=full_name, npm=npm)
+    except AuthError as e:
+        msg = str(e)
+        if "sudah terdaftar" in msg.lower():
+            return jsonify({
+                "status": "error",
+                "message": "Email ini sudah terdaftar. Silakan masuk atau gunakan email lain.",
+            }), 409
+        return jsonify({"status": "error", "message": msg}), 400
     except Exception:
-        user = _sync_user_to_all_dbs(email=email, password=password, name=full_name, npm=npm)
+        return jsonify({"status": "error", "message": "Gagal mendaftarkan akun. Coba lagi beberapa saat."}), 500
 
-    u_id = getattr(user, "user_id", getattr(user, "id", 1))
-    u_email = getattr(user, "email", email)
-    u_name = getattr(user, "name", getattr(user, "full_name", full_name))
-    u_ui = getattr(user, "is_ui_student", False)
-
-    _set_session_user(u_id, u_email, u_name, u_ui)
+    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student, npm=npm)
 
     return jsonify({
         "status": "success",
         "message": "Registrasi berhasil!",
         "user": {
-            "id": u_id,
-            "email": u_email,
-            "name": u_name,
-            "is_ui_student": u_ui
-        }
+            "id": user.user_id,
+            "email": user.email,
+            "name": user.name,
+            "is_ui_student": user.is_ui_student,
+        },
     }), 200
+
 
 @auth_bp.route("/login", methods=["POST"])
 def login():
@@ -205,35 +110,28 @@ def login():
     if not email or not password:
         return jsonify({"status": "error", "message": "Email dan kata sandi wajib diisi."}), 400
 
-    if not re.match(r"^[^@]+@[^@]+\.[^@]+$", email) or len(password) < 8:
+    if not re.match(r"^[^@]+@[^@]+\.[^@]+$", email) or len(password) < 6:
         return jsonify({"status": "error", "message": "Email atau kata sandi salah."}), 401
 
     am = get_auth_manager()
     try:
         user = am.login_user(email=email, password=password)
     except AuthError as e:
-        # Tangkap AuthError jika akun tidak ada atau password salah
         return jsonify({"status": "error", "message": str(e) or "Email atau kata sandi salah."}), 401
     except Exception:
-        # Fallback jika terjadi kendala koneksi DB teknis pada AuthManager
-        user = _sync_user_to_all_dbs(email=email, password=password)
+        return jsonify({"status": "error", "message": "Gagal memverifikasi akun. Coba lagi."}), 500
 
-    u_id = getattr(user, "user_id", getattr(user, "id", 1))
-    u_email = getattr(user, "email", email)
-    u_name = getattr(user, "name", getattr(user, "full_name", email.split("@")[0].title()))
-    u_ui = getattr(user, "is_ui_student", False)
-
-    _set_session_user(u_id, u_email, u_name, u_ui)
+    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student)
 
     return jsonify({
         "status": "success",
         "message": "Login berhasil!",
         "user": {
-            "id": u_id,
-            "email": u_email,
-            "name": u_name,
-            "is_ui_student": u_ui
-        }
+            "id": user.user_id,
+            "email": user.email,
+            "name": user.name,
+            "is_ui_student": user.is_ui_student,
+        },
     }), 200
 
 
@@ -247,7 +145,7 @@ def issue_otp():
         return jsonify({
             "status": "success",
             "message": f"Kode OTP simulasi telah dibuat: {otp_code}",
-            "otp_code": otp_code
+            "otp_code": otp_code,
         }), 200
     except AuthError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
@@ -267,27 +165,19 @@ def validate_otp():
     if not is_valid:
         return jsonify({"status": "error", "message": "Kode OTP tidak valid atau sudah kedaluwarsa."}), 400
 
-    try:
-        user = am.verify_sso_ui(email)
-    except Exception:
-        user = _sync_user_to_all_dbs(email=email, password="SsoUserSecret123!", name=email.split("@")[0].title(), is_ui_student=1)
-
-    u_id = getattr(user, "user_id", getattr(user, "id", 1))
-    u_email = getattr(user, "email", email)
-    u_name = getattr(user, "name", getattr(user, "full_name", email.split("@")[0].title()))
-
-    _set_session_user(u_id, u_email, u_name, is_ui_student=True)
+    user = am.verify_sso_ui(email)
+    _set_session_user(user.user_id, user.email, user.name, is_ui_student=True)
     session["sso_authenticated"] = True
 
     return jsonify({
         "status": "success",
         "message": "Verifikasi SSO UI berhasil!",
         "user": {
-            "id": u_id,
-            "email": u_email,
-            "name": u_name,
-            "is_ui_student": True
-        }
+            "id": user.user_id,
+            "email": user.email,
+            "name": user.name,
+            "is_ui_student": True,
+        },
     }), 200
 
 
@@ -298,7 +188,7 @@ def validate_otp():
 @auth_bp.route("/sso/callback", methods=["GET", "POST"])
 def sso_generic_route():
     data = request.get_json(silent=True) or request.form or request.args or {}
-    
+
     raw_user = str(data.get("email") or data.get("username") or data.get("user") or "mahasiswa@ui.ac.id").strip()
     npm = str(data.get("npm") or "2306123456").strip()
 
@@ -312,14 +202,10 @@ def sso_generic_route():
     if base_name in ("Mahasiswa", "User"):
         base_name = "Mahasiswa UI"
 
-    user = _sync_user_to_all_dbs(email=email, password="SsoUserSecret123!", name=base_name, npm=npm, is_ui_student=1)
+    am = get_auth_manager()
+    user = am.upsert_sso_user(email=email, name=base_name, npm=npm)
 
-    u_id = getattr(user, "user_id", getattr(user, "id", 1))
-    u_email = getattr(user, "email", email)
-    u_name = getattr(user, "name", getattr(user, "full_name", base_name))
-
-    # Panggil helper dengan menyertakan npm
-    _set_session_user(u_id, u_email, u_name, is_ui_student=True, npm=npm)
+    _set_session_user(user.user_id, user.email, user.name, is_ui_student=True, npm=npm)
     session["sso_authenticated"] = True
 
     is_browser_nav = (
@@ -339,13 +225,14 @@ def sso_generic_route():
         "status": "success",
         "message": "SSO Session aktif",
         "user": {
-            "id": u_id,
-            "email": u_email,
-            "name": f"{u_name} ({npm})",
+            "id": user.user_id,
+            "email": user.email,
+            "name": f"{user.name} ({npm})" if f"({npm})" not in user.name else user.name,
             "npm": npm,
-            "is_ui_student": True
-        }
+            "is_ui_student": True,
+        },
     }), 200
+
 
 @auth_bp.route("/forgot-password", methods=["POST"])
 def forgot_password():
@@ -358,7 +245,7 @@ def forgot_password():
         return jsonify({
             "status": "success",
             "message": "Token reset kata sandi telah dibuat.",
-            "reset_token": token
+            "reset_token": token,
         }), 200
     except AuthError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
@@ -400,6 +287,7 @@ def logout():
         return jsonify({"status": "success", "message": "Logout berhasil."}), 200
     return redirect(url_for("landing.index"))
 
+
 @auth_bp.route("/change-password", methods=["POST"])
 def change_password():
     user_id = session.get("user_id") or (session.get("user") or {}).get("id")
@@ -426,39 +314,15 @@ def change_password():
         return redirect(target_url)
 
     paths = _get_db_paths()
-    updated = False
-
-    for path in paths:
-        try:
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-
-            cursor.execute("PRAGMA table_info(users)")
-            cols = [c[1] for c in cursor.fetchall()]
-            pwd_col = "password_hash" if "password_hash" in cols else ("password" if "password" in cols else "password_hash")
-
-            cursor.execute(f"SELECT {pwd_col} FROM users WHERE id = ?", (user_id,))
-            row = cursor.fetchone()
-
-            if row and row[0]:
-                current_hash = row[0]
-                if not check_password_hash(current_hash, old_password):
-                    conn.close()
-                    flash("Kata sandi lama tidak sesuai.", "error")
-                    return redirect(target_url)
-
-                new_hash = generate_password_hash(new_password)
-                cursor.execute(f"UPDATE users SET {pwd_col} = ? WHERE id = ?", (new_hash, user_id))
-                conn.commit()
-                updated = True
-
-            conn.close()
-        except Exception:
-            pass
-
-    if updated:
-        flash("Kata sandi berhasil diperbarui! Mengalihkan ke halaman login...", "success")
-        return redirect(url_for("checkout.profile", tab="account"))
-    else:
+    am = get_auth_manager(paths[0] if paths else None)
+    try:
+        am.change_password(int(user_id), old_password, new_password)
+    except AuthError as e:
+        flash(str(e), "error")
+        return redirect(target_url)
+    except Exception:
         flash("Gagal memperbarui kata sandi di database.", "error")
         return redirect(target_url)
+
+    flash("Kata sandi berhasil diperbarui! Mengalihkan ke halaman login...", "success")
+    return redirect(url_for("checkout.profile", tab="account"))

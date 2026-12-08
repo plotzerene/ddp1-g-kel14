@@ -12,7 +12,6 @@ import os
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-import sqlite3
 from flask import Flask, g, redirect, url_for, jsonify, render_template, request, session
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
@@ -25,7 +24,7 @@ def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY", "dev-ddp1-ganti-sebelum-deploy"),
+        SECRET_KEY=os.environ.get("SECRET_KEY") or os.environ.get("TIKETPOV_SECRET_KEY") or "dev-ddp1-ganti-sebelum-deploy",
         MAX_CONTENT_LENGTH=1 * 1024 * 1024,
         SESSION_COOKIE_SAMESITE="Lax",
     )
@@ -82,6 +81,10 @@ def create_app(config: dict | None = None) -> Flask:
                     user_has_prefs = not prefs.get("onboarding_skipped")
             except Exception:
                 pass
+        if not user_city:
+            user_city = session.get("selected_city") or None
+        if user_city:
+            user_city = str(user_city).strip().upper()
         ticket_count = Cart().count
         merch_count = MerchCart().count
         return {

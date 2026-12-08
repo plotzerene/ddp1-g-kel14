@@ -88,8 +88,7 @@ class LiquidGlassTests(unittest.TestCase):
 
     def test_search_placeholder_cycles_every_three_seconds(self):
         js = (STATIC / "js/landing.js").read_text(encoding="utf-8")
-        for hint in ("Cari film SORE: Istri dari Masa Depan...", "Cari konser Coldplay di GBK...",
-                     "Cari bioskop Studio IMAX...", "Cari film Jatuh Cinta Seperti di Film Film..."):
+        for hint in ("Cari konser Coldplay di GBK...", "Cari bioskop Studio IMAX..."):
             self.assertIn(hint, js)
         self.assertIn("}, 3000);", js)
         self.assertNotIn("Film-Film", js)

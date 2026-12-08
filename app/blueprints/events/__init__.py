@@ -9,7 +9,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
 
 from ...assets_sync import asset_url
 from ...shared_state import EVENTS, get_event, price_for_film_venue
@@ -87,7 +87,16 @@ COLDPLAY_TOUR_STOPS: tuple[dict, ...] = (
 
 
 def _catalog() -> dict[str, dict]:
-    return load_catalog_by_id()
+    merged: dict[str, dict] = {}
+    if CATALOG_PATH.is_file():
+        try:
+            for m in json.loads(CATALOG_PATH.read_text(encoding="utf-8")).get("movies", []):
+                if m.get("id"):
+                    merged[m["id"]] = m
+        except Exception:
+            pass
+    merged.update(load_catalog_by_id())
+    return merged
 
 
 def _youtube_embed(embed_id: str | None) -> str:
@@ -546,6 +555,10 @@ def movie(slug: str):
             prod["cast"] = list(details["cast"])
 
     poster_resolved = resolve_poster_url(details)
+    yt_embed = _youtube_embed(details.get("trailer_youtube_id") or details.get("embed_id"))
+    active_city = (request.args.get("city") or session.get("selected_city") or "JABODETABEK").strip().upper()
+    if active_city not in XXI_CITIES:
+        active_city = "JABODETABEK"
     return render_template(
         "events/movie.html",
         movie=details,
@@ -553,13 +566,14 @@ def movie(slug: str):
         dates=CINEMA_DATES,
         schedules=filtered_schedules,
         cities=list(XXI_CITIES),
+        active_city=active_city,
         available_formats=available_formats,
         min_price=min_price,
         status_badge=details.get("status_badge", "Sedang Tayang di Bioskop"),
         is_coming_soon=details.get("status") == "coming_soon",
         poster_url=poster_resolved or asset_url(event.poster),
         trailer_local=asset_url(event.trailer) if event.trailer else None,
-        trailer_embed=_youtube_embed(details.get("embed_id")),
+        trailer_embed=yt_embed,
         buy_url=url_for("visualizer.index", film=slug),
         studio_pov_url=f"/studio_pov/{slug}",
     )

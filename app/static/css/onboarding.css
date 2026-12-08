@@ -247,6 +247,14 @@ html[data-theme="light"] .ob-eyebrow {
   border: 1px solid var(--lg-border);
   background: var(--lg-fill-strong);
   color: var(--color-foreground);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.ob-age-input::-webkit-inner-spin-button,
+.ob-age-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .ob-divider {
@@ -399,37 +407,58 @@ html[data-theme="light"] .ob-city-card__count {
 }
 
 /* ==========================================================================
-   2.5D CONCAVE PANORAMIC MUSEUM WALL (DESAIN #1 — MURNI CSS 3D + JS INERTIA)
+   2.5D CONCAVE PANORAMIC WALL (FULL-WIDTH VIEWPORT, ZERO CLIPPING)
    ========================================================================== */
+.ob-panel--museum {
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  padding-inline: 0;
+}
+
+.ob-panel--museum .ob-head {
+  padding-inline: 20px;
+}
+
 .museum-stage {
   position: relative;
   width: 100%;
-  height: 440px;
+  height: 468px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  border-radius: 28px;
+  overflow-x: clip;
+  overflow-y: visible;
+  padding-block: 36px;
+  padding-inline: 56px;
+  box-sizing: border-box;
   outline: none;
   user-select: none;
   touch-action: pan-y;
 }
 
+.museum-stage:focus,
 .museum-stage:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-accent-hover);
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
 }
 
 .museum-viewport {
   position: relative;
   width: 100%;
   height: 100%;
-  perspective: 1150px;
+  perspective: 1250px;
   perspective-origin: 50% 50%;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   cursor: grab;
 }
 
 .museum-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.museum-viewport.is-dragging .museum-card {
   cursor: grabbing;
 }
 
@@ -444,13 +473,14 @@ html[data-theme="light"] .ob-city-card__count {
 
 .museum-card {
   position: absolute;
-  width: 214px;
+  width: 204px;
   aspect-ratio: 2 / 3;
   border-radius: 20px;
   transform-style: preserve-3d;
   will-change: transform, opacity;
   cursor: pointer;
   outline: none;
+  pointer-events: auto;
   transition: box-shadow 0.25s ease;
 }
 
@@ -460,6 +490,7 @@ html[data-theme="light"] .ob-city-card__count {
   height: 100%;
   border-radius: 20px;
   overflow: hidden;
+  pointer-events: none;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: var(--color-card);
   box-shadow: 0 22px 44px rgba(2, 6, 23, 0.45);
@@ -488,6 +519,8 @@ html[data-theme="light"] .museum-card__frame {
   object-fit: cover;
   display: block;
   pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .museum-card__check {
@@ -505,6 +538,7 @@ html[data-theme="light"] .museum-card__frame {
   background: rgba(13, 148, 136, 0.88);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.45);
+  pointer-events: none;
   opacity: 0;
   transform: scale(0.75);
   transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
@@ -521,8 +555,15 @@ html[data-theme="light"] .museum-card__frame {
   padding: 36px 14px 14px;
   background: linear-gradient(180deg, rgba(2, 6, 23, 0) 0%, rgba(2, 6, 23, 0.82) 55%, rgba(2, 6, 23, 0.96) 100%);
   color: #F8FAFC;
+  pointer-events: none;
   opacity: 0.92;
   transition: opacity 0.22s ease;
+}
+
+.ob-topbar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .museum-card__badges {
@@ -572,24 +613,39 @@ html[data-theme="light"] .museum-card__frame {
 .museum-nav {
   position: absolute;
   top: 50%;
-  transform: translateY(-50%);
-  z-index: 20;
-  width: 44px;
-  height: 44px;
+  translate: 0 -50%;
+  scale: 1;
+  z-index: 30;
+  width: 46px;
+  height: 46px;
   border-radius: 999px;
   display: inline-grid;
   place-items: center;
   color: var(--color-foreground);
   cursor: pointer;
+  transition: scale 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 
-.museum-nav--prev { left: 10px; }
-.museum-nav--next { right: 10px; }
+.museum-nav:hover {
+  scale: 1.06;
+  border-color: rgba(45, 212, 191, 0.65);
+  box-shadow: 0 10px 26px rgba(13, 148, 136, 0.28);
+}
+
+.museum-nav:active {
+  scale: 0.96;
+}
+
+.museum-nav--prev { left: 18px; }
+.museum-nav--next { right: 18px; }
 
 .ob-museum-back-row {
   display: flex;
   justify-content: center;
-  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  padding-inline: 16px;
 }
 
 /* Floating Liquid Glass Dock */
@@ -712,15 +768,19 @@ html[data-theme="light"] .museum-card__frame {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .museum-stage {
-    height: 360px;
+    height: 364px;
+    padding-block: 24px;
+    padding-inline: 16px;
   }
   .museum-card {
-    width: 164px;
+    width: 148px;
   }
   .museum-nav {
     width: 36px;
     height: 36px;
   }
+  .museum-nav--prev { left: 8px; }
+  .museum-nav--next { right: 8px; }
   .ob-dock {
     flex-wrap: wrap;
     padding: 12px 14px;

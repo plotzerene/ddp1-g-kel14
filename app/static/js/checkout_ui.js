@@ -375,8 +375,15 @@
     var deeplink = (order && order.deeplink) || input.dataset.deeplink || '';
 
     if (instName) instName.textContent = label;
-    if (instLogo && instLogoWrap) {
+    if (instLogoWrap) {
       if (logo) {
+        if (!instLogo) {
+          instLogo = document.createElement('img');
+          instLogo.id = 'inst-channel-logo';
+          instLogo.width = 64;
+          instLogo.height = 28;
+          instLogoWrap.appendChild(instLogo);
+        }
         instLogo.src = logo;
         instLogo.alt = label;
         instLogoWrap.hidden = false;

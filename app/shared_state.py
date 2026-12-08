@@ -375,47 +375,192 @@ def active_order_owner() -> str:
 
 
 class OrderStore:
-    """Penyimpan daftar pesanan sementara (PENDING, PAID, CANCELLED, EXPIRED) per pemilik."""
+    """Penyimpan daftar pesanan persisten (PENDING, PAID, CANCELLED, EXPIRED) di DB (Supabase/SQLite)."""
 
-    def __init__(self) -> None:
+    def __init__(self, db_path: str | None = None) -> None:
         self._guard = threading.Lock()
-        self._orders: dict[str, list[dict[str, Any]]] = {}
+        self._db_path = db_path
 
     @staticmethod
-    def _expire_if_needed(entry: dict[str, Any], now_ts: float) -> None:
+    def _expire_if_needed(entry: dict[str, Any], now_ts: float) -> bool:
         if entry.get("status") == "PENDING" and float(entry.get("expires_ts", 0)) <= now_ts:
             entry["status"] = "EXPIRED"
             entry.setdefault("cancelled_at", time.strftime("%d %b %Y · %H.%M WIB"))
             entry.setdefault("cancel_reason", "Batas waktu pembayaran berakhir")
+            return True
+        return False
+
+    def _sync_order_tables(self, db: Any, owner: str, order: dict[str, Any]) -> None:
+        import json
+        from datetime import datetime, timezone
+
+        code = str(order.get("code") or "")
+        status = str(order.get("status") or "PENDING")
+        mode = str(order.get("mode") or "ticket")
+        buyer = order.get("buyer") or {}
+        totals = order.get("totals") or {}
+        now_iso = datetime.now(timezone.utc).isoformat()
+        created_at = str(order.get("created_at") or now_iso)
+        expires_ts = float(order.get("expires_ts") or 0.0)
+        payload_json = json.dumps(order, ensure_ascii=False)
+
+        db.execute(
+            """
+            INSERT INTO orders (
+                code, owner, status, mode, buyer_name, buyer_email,
+                method_key, method_label, payment_code, total_amount,
+                payload_json, created_at, updated_at, expires_ts
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                owner = EXCLUDED.owner,
+                status = EXCLUDED.status,
+                mode = EXCLUDED.mode,
+                buyer_name = EXCLUDED.buyer_name,
+                buyer_email = EXCLUDED.buyer_email,
+                method_key = EXCLUDED.method_key,
+                method_label = EXCLUDED.method_label,
+                payment_code = EXCLUDED.payment_code,
+                total_amount = EXCLUDED.total_amount,
+                payload_json = EXCLUDED.payload_json,
+                updated_at = EXCLUDED.updated_at,
+                expires_ts = EXCLUDED.expires_ts
+            """,
+            (
+                code,
+                owner,
+                status,
+                mode,
+                str(buyer.get("name") or ""),
+                str(buyer.get("email") or ""),
+                str(order.get("method_key") or ""),
+                str(order.get("method") or ""),
+                str(order.get("payment_code") or ""),
+                int(totals.get("total") or 0),
+                payload_json,
+                created_at,
+                now_iso,
+                expires_ts,
+            ),
+        )
+
+        db.execute("DELETE FROM order_items WHERE order_code = ?", (code,))
+        items = order.get("items") or []
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            db.execute(
+                """
+                INSERT INTO order_items (
+                    order_code, event_id, venue_id, seat_id, seat_label, category, price, pov_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    code,
+                    str(entry.get("event_id") or ""),
+                    str(entry.get("venue_id") or ""),
+                    str(entry.get("seat_id") or ""),
+                    str(entry.get("seat_label") or ""),
+                    str(entry.get("category") or ""),
+                    int(entry.get("price") or 0),
+                    json.dumps(entry.get("pov") or {}, ensure_ascii=False),
+                ),
+            )
+
+        if status in ("CANCELLED", "EXPIRED"):
+            db.execute("DELETE FROM booked_seats WHERE order_code = ?", (code,))
+        elif status in ("PAID", "PENDING"):
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                venue_id = str(entry.get("venue_id") or "")
+                seat_id = str(entry.get("seat_id") or "")
+                if not venue_id or not seat_id:
+                    continue
+                seat_key = f"{venue_id}|{seat_id}"
+                db.execute(
+                    """
+                    INSERT INTO booked_seats (
+                        seat_key, order_code, owner, event_id, venue_id, seat_id, status, expires_ts, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(seat_key) DO UPDATE SET
+                        order_code = EXCLUDED.order_code,
+                        owner = EXCLUDED.owner,
+                        status = EXCLUDED.status,
+                        expires_ts = EXCLUDED.expires_ts
+                    """,
+                    (
+                        seat_key,
+                        code,
+                        owner,
+                        str(entry.get("event_id") or ""),
+                        venue_id,
+                        seat_id,
+                        status,
+                        expires_ts,
+                        now_iso,
+                    ),
+                )
 
     def upsert(self, owner: str, order: dict[str, Any]) -> dict[str, Any]:
+        from engines.db import get_connection
+
         copy = dict(order)
         with self._guard:
-            bucket = self._orders.setdefault(owner, [])
-            for idx, existing in enumerate(bucket):
-                if existing.get("code") == copy.get("code"):
-                    bucket[idx] = copy
-                    return dict(copy)
-            bucket.insert(0, copy)
-            del bucket[50:]  # riwayat per pemilik dibatasi agar RAM tidak tumbuh tanpa batas
-            return dict(copy)
+            with get_connection(self._db_path) as db:
+                self._sync_order_tables(db, owner, copy)
+                db.commit()
+        return dict(copy)
 
     def list_for(self, owner: str) -> list[dict[str, Any]]:
+        import json
+        from engines.db import get_connection
+
         now_ts = time.time()
+        results: list[dict[str, Any]] = []
         with self._guard:
-            bucket = self._orders.get(owner, [])
-            for entry in bucket:
-                self._expire_if_needed(entry, now_ts)
-            return [dict(entry) for entry in bucket]
+            with get_connection(self._db_path) as db:
+                rows = db.fetchall(
+                    "SELECT payload_json FROM orders WHERE owner = ? ORDER BY updated_at DESC LIMIT 50",
+                    (owner,),
+                )
+                dirty = False
+                for row in rows:
+                    try:
+                        entry = json.loads(row["payload_json"])
+                    except (TypeError, ValueError):
+                        continue
+                    if self._expire_if_needed(entry, now_ts):
+                        self._sync_order_tables(db, owner, entry)
+                        dirty = True
+                    results.append(entry)
+                if dirty:
+                    db.commit()
+        return results
 
     def find(self, owner: str, code: str) -> dict[str, Any] | None:
+        import json
+        from engines.db import get_connection
+
         now_ts = time.time()
         with self._guard:
-            for entry in self._orders.get(owner, []):
-                if entry.get("code") == code:
-                    self._expire_if_needed(entry, now_ts)
-                    return dict(entry)
-        return None
+            with get_connection(self._db_path) as db:
+                row = db.fetchone(
+                    "SELECT payload_json FROM orders WHERE owner = ? AND code = ?",
+                    (owner, code),
+                )
+                if not row:
+                    return None
+                try:
+                    entry = json.loads(row["payload_json"])
+                except (TypeError, ValueError):
+                    return None
+                if self._expire_if_needed(entry, now_ts):
+                    self._sync_order_tables(db, owner, entry)
+                    db.commit()
+                return dict(entry)
 
     def find_latest_pending(self, owner: str) -> dict[str, Any] | None:
         for entry in self.list_for(owner):
@@ -424,13 +569,36 @@ class OrderStore:
         return None
 
     def update_status(self, owner: str, code: str, status: str, **fields: Any) -> dict[str, Any] | None:
+        import json
+        from engines.db import get_connection
+
         with self._guard:
-            for entry in self._orders.get(owner, []):
-                if entry.get("code") == code:
-                    entry["status"] = status
-                    entry.update(fields)
-                    return dict(entry)
-        return None
+            with get_connection(self._db_path) as db:
+                row = db.fetchone(
+                    "SELECT payload_json FROM orders WHERE owner = ? AND code = ?",
+                    (owner, code),
+                )
+                if not row:
+                    return None
+                try:
+                    entry = json.loads(row["payload_json"])
+                except (TypeError, ValueError):
+                    return None
+                entry["status"] = status
+                entry.update(fields)
+                self._sync_order_tables(db, owner, entry)
+                db.commit()
+                return dict(entry)
+
+    def is_seat_booked(self, seat_key: str) -> bool:
+        from engines.db import get_connection
+
+        with get_connection(self._db_path) as db:
+            row = db.fetchone(
+                "SELECT status FROM booked_seats WHERE seat_key = ?",
+                (seat_key,),
+            )
+            return bool(row and row.get("status") == "PAID")
 
 
 def get_order_store() -> OrderStore:

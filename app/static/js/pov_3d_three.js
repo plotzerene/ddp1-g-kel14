@@ -412,16 +412,20 @@ class MediaController {
     this.videoTexture = new THREE.VideoTexture(video);
     this.videoTexture.colorSpace = THREE.SRGBColorSpace;
 
-    // Fallback prosedural bila file video tidak ada / gagal diputar.
+    // Proyeksi layar sinematik HD (Ken Burns + flicker proyektor) untuk bioskop / fallback.
     this.procCanvas = document.createElement('canvas');
-    this.procCanvas.width = 320;
-    this.procCanvas.height = 180;
+    this.procCanvas.width = 960;
+    this.procCanvas.height = 540;
     this.procCtx = this.procCanvas.getContext('2d');
     this.procTexture = new THREE.CanvasTexture(this.procCanvas);
     this.procTexture.colorSpace = THREE.SRGBColorSpace;
     this.usingFallback = true;
     this.fallbackPaused = false;
-    this.loadingVideo = false;          // video diminta tetapi belum siap: tampilkan frame gelap, bukan animasi demo
+    this.loadingVideo = false;
+    this.backdropImg = null;
+    this.backdropReady = false;
+    this.backdropUrl = null;
+    this.isCinema = false;
 
     this.sampler = document.createElement('canvas');
     this.sampler.width = 16;
@@ -466,7 +470,34 @@ class MediaController {
   }
 
   get playing() {
+    if (this.ytId) return this.ytPlaying;
     return this.usingFallback ? !this.fallbackPaused : !this.video.paused;
+  }
+
+  attachYouTube(videoId, player) {
+    this.ytId = videoId || '';
+    this.ytPlayer = player || null;
+    this.ytPlaying = Boolean(videoId);
+    this.onChange();
+  }
+
+  detachYouTube() {
+    this.ytId = '';
+    this.ytPlayer = null;
+    this.ytPlaying = false;
+  }
+
+  _syncYouTubeAudio() {
+    const p = this.ytPlayer;
+    if (!p) return;
+    try {
+      if (this.muted || this.volume <= 0) {
+        if (typeof p.mute === 'function') p.mute();
+      } else {
+        if (typeof p.unMute === 'function') p.unMute();
+        if (typeof p.setVolume === 'function') p.setVolume(Math.round(clamp(this.volume, 0, 1) * 100));
+      }
+    } catch (_) { /* player belum siap */ }
   }
 
   bind(material) {
@@ -495,15 +526,52 @@ class MediaController {
     this._swapTexture();
   }
 
-  setSource(url, label = '') {
+  _loadBackdropImage(primaryUrl, fallbackUrl) {
+    const targetUrl = primaryUrl || fallbackUrl || '';
+    if (!targetUrl) {
+      this.backdropImg = null;
+      this.backdropReady = false;
+      this.backdropUrl = null;
+      return;
+    }
+    if (this.backdropUrl === targetUrl && this.backdropReady) return;
+    this.backdropUrl = targetUrl;
+    this.backdropReady = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (this.backdropUrl !== targetUrl) return;
+      this.backdropImg = img;
+      this.backdropReady = true;
+    };
+    img.onerror = () => {
+      if (fallbackUrl && targetUrl !== fallbackUrl) {
+        this._loadBackdropImage(fallbackUrl, '');
+      } else {
+        this.backdropReady = false;
+      }
+    };
+    img.src = targetUrl;
+  }
+
+  setSource(url, label = '', options = {}) {
     this.label = label;
     this.standbyActive = false;
+    this.isCinema = Boolean(options && options.isCinema);
+    if (options && (options.backdropUrl || options.posterUrl)) {
+      this._loadBackdropImage(options.backdropUrl, options.posterUrl);
+    } else if (!this.isCinema) {
+      this.backdropImg = null;
+      this.backdropReady = false;
+      this.backdropUrl = null;
+    }
     if (!url) {
       this.loadingVideo = false;
       this.currentUrl = null;
       this.video.removeAttribute('src');
       this.video.load();
-      this._useFallback('File video belum ada di reference_assets/videos — memakai animasi pengganti.');
+      this._useFallback('');
+      this.fallbackPaused = false;
       return;
     }
     if (this.currentUrl !== url) {
@@ -516,6 +584,14 @@ class MediaController {
   }
 
   play() {
+    if (this.ytId) {
+      this.ytPlaying = true;
+      try {
+        if (this.ytPlayer && typeof this.ytPlayer.playVideo === 'function') this.ytPlayer.playVideo();
+      } catch (_) {}
+      this.onChange();
+      return;
+    }
     if (this.usingFallback && !this.currentUrl) {
       this.fallbackPaused = false;
       this.onChange();
@@ -528,6 +604,14 @@ class MediaController {
   /** Standby sebelum film mulai: video dijeda dan diputar ulang ke frame 0 (layar sendiri dihitamkan oleh adegan). */
   standby() {
     this.standbyActive = true;
+    if (this.ytId) {
+      this.ytPlaying = false;
+      try {
+        if (this.ytPlayer && typeof this.ytPlayer.pauseVideo === 'function') this.ytPlayer.pauseVideo();
+      } catch (_) {}
+      this.onChange();
+      return;
+    }
     if (this.usingFallback && !this.currentUrl) {
       this.fallbackPaused = true;
       this.onChange();
@@ -547,11 +631,30 @@ class MediaController {
   /** Akhiri standby: trailer diputar dari awal. */
   start() {
     this.standbyActive = false;
+    if (this.ytId) {
+      this.play();
+      return;
+    }
     if (!(this.usingFallback && !this.currentUrl) && this.video.readyState >= 1) this.video.currentTime = 0;
     this.play();
   }
 
   toggle() {
+    if (this.ytId) {
+      if (this.ytPlaying) {
+        this.ytPlaying = false;
+        try {
+          if (this.ytPlayer && typeof this.ytPlayer.pauseVideo === 'function') this.ytPlayer.pauseVideo();
+        } catch (_) {}
+      } else {
+        this.ytPlaying = true;
+        try {
+          if (this.ytPlayer && typeof this.ytPlayer.playVideo === 'function') this.ytPlayer.playVideo();
+        } catch (_) {}
+      }
+      this.onChange();
+      return;
+    }
     if (this.usingFallback && !this.currentUrl) {
       this.fallbackPaused = !this.fallbackPaused;
       this.onChange();
@@ -562,32 +665,47 @@ class MediaController {
     }
   }
 
-  /** Dipanggil tiap frame: gambar animasi pengganti bila perlu. */
+  /** Dipanggil tiap frame: poster diam sementara saat trailer YouTube memuat atau jika film tanpa trailer. */
   tick(time) {
     if (!this.usingFallback || this.fallbackPaused) return;
     const g = this.procCtx;
+    const W = this.procCanvas.width;
+    const H = this.procCanvas.height;
     if (this.loadingVideo) {
-      g.fillStyle = '#0a0b10';
-      g.fillRect(0, 0, 320, 180);
+      g.fillStyle = '#07090f';
+      g.fillRect(0, 0, W, H);
       this.procTexture.needsUpdate = true;
       return;
     }
-    const hue = (time * 24) % 360;
-    const gradient = g.createLinearGradient(0, 0, 320, 180);
-    gradient.addColorStop(0, `hsl(${hue}, 70%, 34%)`);
-    gradient.addColorStop(1, `hsl(${(hue + 90) % 360}, 75%, 16%)`);
-    g.fillStyle = gradient;
-    g.fillRect(0, 0, 320, 180);
-    for (let i = 0; i < 6; i += 1) {
-      g.fillStyle = `hsla(${(hue + i * 55) % 360}, 90%, 62%, 0.4)`;
-      g.beginPath();
-      g.arc(160 + Math.sin(time * 0.7 + i) * 120, 90 + Math.cos(time * 0.9 + i * 1.7) * 60, 22 + i * 4, 0, TAU);
-      g.fill();
+    g.fillStyle = '#07090f';
+    g.fillRect(0, 0, W, H);
+
+    if (this.backdropReady && this.backdropImg && this.backdropImg.naturalWidth > 0) {
+      const img = this.backdropImg;
+      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const canvasRatio = W / H;
+      const drawW = imgRatio > canvasRatio ? H * imgRatio : W;
+      const drawH = imgRatio > canvasRatio ? H : W / imgRatio;
+      const dx = (W - drawW) * 0.5;
+      const dy = (H - drawH) * 0.5;
+
+      g.save();
+      g.drawImage(img, dx, dy, drawW, drawH);
+      g.restore();
+      this.procTexture.needsUpdate = true;
+      return;
     }
-    g.fillStyle = 'rgba(255,255,255,0.92)';
-    g.font = '600 18px system-ui, sans-serif';
+
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#0b1220');
+    grad.addColorStop(0.5, '#0f2733');
+    grad.addColorStop(1, '#090d16');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(248, 250, 252, 0.90)';
+    g.font = '700 34px "Helvetica Neue", system-ui, sans-serif';
     g.textAlign = 'center';
-    g.fillText('TiketPOV · video demo', 160, 96);
+    g.fillText(this.label || 'Cinema XXI', W * 0.5, H * 0.52);
     this.procTexture.needsUpdate = true;
   }
 
@@ -707,6 +825,7 @@ class MediaController {
       await this.unlockAudio();
     }
     this._applyGain();
+    this._syncYouTubeAudio();
     this.onChange();
   }
 
@@ -721,6 +840,7 @@ class MediaController {
       return;
     }
     this._applyGain();
+    this._syncYouTubeAudio();
     this.onChange();
   }
 
@@ -1073,8 +1193,204 @@ export class PovScene {
       this._buildStadium(layout);
       this.enableStadiumPreview();
     }
-    this.media.setSource(layout.media.video, layout.media.video_label);
-    if (layout.kind === 'cinema') this.media.standby();       // film menunggu sampai lampu ruangan mulai meredup
+    this.media.setSource(layout.media.video, layout.media.video_label, {
+      backdropUrl: layout.media.backdrop || '',
+      posterUrl: layout.media.poster || '',
+      isCinema: layout.kind === 'cinema',
+    });
+    this._setupYouTubeScreen(layout);
+    if (layout.kind === 'cinema' && layout.media.video) this.media.standby();
+  }
+
+  _teardownYouTubeScreen() {
+    if (this._ytPlayer && typeof this._ytPlayer.destroy === 'function') {
+      try { this._ytPlayer.destroy(); } catch (_) {}
+    }
+    this._ytPlayer = null;
+    this._ytVideoId = '';
+    this.media.detachYouTube();
+    const layer = document.getElementById('yt-screen-layer');
+    const quad = document.getElementById('yt-screen-quad');
+    if (quad) {
+      quad.innerHTML = '';
+      quad.style.visibility = 'hidden';
+      quad.style.transform = '';
+    }
+    if (layer) layer.hidden = true;
+  }
+
+  _setupYouTubeScreen(layout) {
+    this._teardownYouTubeScreen();
+    if (!layout || layout.kind !== 'cinema') return;
+    const ytId = String((layout.media && layout.media.trailer_youtube_id) || '').trim();
+    if (!ytId) return;
+    const layer = document.getElementById('yt-screen-layer');
+    const quad = document.getElementById('yt-screen-quad');
+    if (!layer || !quad) return;
+
+    this._ytVideoId = ytId;
+    layer.hidden = false;
+    quad.style.visibility = 'visible';
+
+    const iframeId = 'yt-screen-iframe';
+    const origin = encodeURIComponent(window.location.origin || '');
+    const src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}?enablejsapi=1&autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1&loop=1&playlist=${encodeURIComponent(ytId)}&origin=${origin}`;
+    const iframe = document.createElement('iframe');
+    iframe.id = iframeId;
+    iframe.src = src;
+    iframe.title = `Trailer ${layout.media.video_label || 'Film'}`;
+    iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    quad.innerHTML = '';
+    quad.appendChild(iframe);
+    this.media.attachYouTube(ytId, null);
+
+    const bindApi = () => {
+      if (this._ytVideoId !== ytId || !window.YT || !window.YT.Player) return;
+      try {
+        this._ytPlayer = new window.YT.Player(iframeId, {
+          events: {
+            onReady: (ev) => {
+              if (this._ytVideoId !== ytId) return;
+              this.media.attachYouTube(ytId, ev.target);
+              this.media._syncYouTubeAudio();
+              try { ev.target.playVideo(); } catch (_) {}
+            },
+            onStateChange: (ev) => {
+              if (this._ytVideoId !== ytId) return;
+              if (ev.data === 1) {
+                this.media.ytPlaying = true;
+                this.media.onChange();
+              } else if (ev.data === 2) {
+                this.media.ytPlaying = false;
+                this.media.onChange();
+              } else if (ev.data === 0) {
+                try { ev.target.playVideo(); } catch (_) {}
+              }
+            },
+          },
+        });
+      } catch (_) {}
+    };
+
+    if (window.YT && window.YT.Player) {
+      bindApi();
+    } else {
+      window._titiketYtReadyQueue = window._titiketYtReadyQueue || [];
+      window._titiketYtReadyQueue.push(bindApi);
+      if (!document.getElementById('yt-iframe-api-script')) {
+        const prevReady = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => {
+          if (typeof prevReady === 'function') prevReady();
+          const q = window._titiketYtReadyQueue || [];
+          window._titiketYtReadyQueue = [];
+          q.forEach((fn) => fn());
+        };
+        const s = document.createElement('script');
+        s.id = 'yt-iframe-api-script';
+        s.src = 'https://www.youtube.com/iframe_api';
+        s.async = true;
+        document.head.appendChild(s);
+      }
+    }
+  }
+
+  _computeHomography3d(w, h, p0, p1, p2, p3) {
+    // Memetakan (0,0)->p0 (TL), (w,0)->p1 (TR), (0,h)->p2 (BL), (w,h)->p3 (BR)
+    const src = [[0, 0], [w, 0], [0, h], [w, h]];
+    const dst = [p0, p1, p2, p3];
+    const A = [];
+    const b = [];
+    for (let i = 0; i < 4; i += 1) {
+      const [sx, sy] = src[i];
+      const [dx, dy] = dst[i];
+      A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]);
+      b.push(dx);
+      A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]);
+      b.push(dy);
+    }
+    // Eliminasi Gauss 8x8 dengan partial pivoting
+    const n = 8;
+    for (let col = 0; col < n; col += 1) {
+      let maxRow = col;
+      for (let r = col + 1; r < n; r += 1) {
+        if (Math.abs(A[r][col]) > Math.abs(A[maxRow][col])) maxRow = r;
+      }
+      if (Math.abs(A[maxRow][col]) < 1e-10) return null;
+      [A[col], A[maxRow]] = [A[maxRow], A[col]];
+      [b[col], b[maxRow]] = [b[maxRow], b[col]];
+      const piv = A[col][col];
+      for (let c = col; c < n; c += 1) A[col][c] /= piv;
+      b[col] /= piv;
+      for (let r = 0; r < n; r += 1) {
+        if (r === col) continue;
+        const f = A[r][col];
+        for (let c = col; c < n; c += 1) A[r][c] -= f * A[col][c];
+        b[r] -= f * b[col];
+      }
+    }
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = b;
+    // CSS matrix3d dalam urutan column-major
+    return `matrix3d(${h0},${h3},0,${h6},${h1},${h4},0,${h7},0,0,1,0,${h2},${h5},0,1)`;
+  }
+
+  _updateYouTubeScreenTransform() {
+    if (!this._ytVideoId || !this.layout || this.layout.kind !== 'cinema') return;
+    const quad = document.getElementById('yt-screen-quad');
+    const host = this.canvas ? this.canvas.parentElement : null;
+    const mesh = this.screenMeshes && this.screenMeshes[0];
+    if (!quad || !host || !mesh) return;
+
+    const surface = mesh.userData && mesh.userData.surface;
+    if (!surface) return;
+
+    const rect = host.getBoundingClientRect();
+    const cw = rect.width;
+    const ch = rect.height;
+    if (cw <= 0 || ch <= 0) return;
+
+    mesh.updateWorldMatrix(true, false);
+    this.camera.updateMatrixWorld();
+
+    let cTL;
+    let cTR;
+    let cBL;
+    let cBR;
+    if (surface.shape === 'curved' && Array.isArray(surface.arc) && surface.arc.length >= 2) {
+      const left = surface.arc[0];
+      const right = surface.arc[surface.arc.length - 1];
+      const halfH = surface.height / 2;
+      cTL = new THREE.Vector3(left[0], left[1] + halfH, left[2]);
+      cTR = new THREE.Vector3(right[0], right[1] + halfH, right[2]);
+      cBL = new THREE.Vector3(left[0], left[1] - halfH, left[2]);
+      cBR = new THREE.Vector3(right[0], right[1] - halfH, right[2]);
+    } else {
+      const halfW = surface.width / 2;
+      const halfH = surface.height / 2;
+      cTL = new THREE.Vector3(-halfW, halfH, 0).applyMatrix4(mesh.matrixWorld);
+      cTR = new THREE.Vector3(halfW, halfH, 0).applyMatrix4(mesh.matrixWorld);
+      cBL = new THREE.Vector3(-halfW, -halfH, 0).applyMatrix4(mesh.matrixWorld);
+      cBR = new THREE.Vector3(halfW, -halfH, 0).applyMatrix4(mesh.matrixWorld);
+    }
+
+    const corners = [cTL, cTR, cBL, cBR];
+    const pts = [];
+    for (const v of corners) {
+      v.project(this.camera);
+      if (v.z > 1.0 || v.z < -1.0) {
+        quad.style.visibility = 'hidden';
+        return;
+      }
+      pts.push([(v.x * 0.5 + 0.5) * cw, (-v.y * 0.5 + 0.5) * ch]);
+    }
+
+    const m3d = this._computeHomography3d(960, 540, pts[0], pts[1], pts[2], pts[3]);
+    if (!m3d) {
+      quad.style.visibility = 'hidden';
+      return;
+    }
+    quad.style.visibility = 'visible';
+    quad.style.transform = m3d;
   }
 
   /* •••••••••••• Layar / LED •••••••••••• */
@@ -3374,24 +3690,29 @@ export class PovScene {
     const presets = {
       open_gate: {
         bg: 0x8ecae6,
-        fogColor: 0xc8e4f8,
-        fogDensity: 0.00055,
-        horizon: 0xe0f2fe,
+        fogColor: 0xcbe5f8,
+        fogDensity: 0.00050,
+        horizon: 0xe2f3ff,
         zenith: 0x2b8cbe,
         starsVisible: false,
+        exposure: 1.20,
         ambientColor: 0xffffff,
         ambientInt: 1.15,
-        hemiSky: 0xe8f6ff,
-        hemiGround: 0x7c8a99,
-        hemiInt: 1.45,
-        keyColor: 0xfff8eb,
-        keyInt: 1.55,
-        keyPos: [120, 210, 90],
-        rimColor: 0xdbeafe,
-        rimInt: 0.45,
+        hemiSky: 0xa9d6ff,
+        hemiGround: 0x5d6458,
+        hemiInt: 1.22,
+        keyColor: 0xfff5e4,
+        keyInt: 1.82,
+        keyPos: [110, 175, 110],
+        rimColor: 0xb8d8ff,
+        rimInt: 0.50,
         beamScale: 0,
         stageScale: 0,
-        xyloGlow: 0,
+        stageAccentInt: 0,
+        stageAccentL: 0x38bdf8,
+        stageAccentR: 0xf472b6,
+        ledEmissive: 0.08,
+        xyloGlow: 0.06,
         crowdRatio: 0.18,
         rainCount: 0,
         rainSpeed: 18.0,
@@ -3401,25 +3722,30 @@ export class PovScene {
         rainSize: 13.0,
       },
       golden_hour: {
-        bg: 0xe07a47,
+        bg: 0xd97445,
         fogColor: 0xc97b4b,
-        fogDensity: 0.00105,
+        fogDensity: 0.0010,
         horizon: 0xff9f59,
         zenith: 0x3b2f7a,
         starsVisible: false,
+        exposure: 1.09,
         ambientColor: 0xfed7aa,
-        ambientInt: 0.78,
-        hemiSky: 0xffc085,
-        hemiGround: 0x3b2633,
-        hemiInt: 1.08,
-        keyColor: 0xffae66,
-        keyInt: 1.38,
-        keyPos: [-180, 62, -90],
-        rimColor: 0x9b72cf,
-        rimInt: 0.50,
-        beamScale: 0.35,
-        stageScale: 0.45,
-        xyloGlow: 0.25,
+        ambientInt: 0.72,
+        hemiSky: 0xc996a8,
+        hemiGround: 0x3a2824,
+        hemiInt: 0.78,
+        keyColor: 0xff9c47,
+        keyInt: 1.98,
+        keyPos: [-220, 48, -90],
+        rimColor: 0x6b7cc9,
+        rimInt: 0.62,
+        beamScale: 0.30,
+        stageScale: 0.35,
+        stageAccentInt: 0.35,
+        stageAccentL: 0xfbbf24,
+        stageAccentR: 0xf472b6,
+        ledEmissive: 0.50,
+        xyloGlow: 0.30,
         crowdRatio: 0.50,
         rainCount: 0,
         rainSpeed: 18.0,
@@ -3429,25 +3755,30 @@ export class PovScene {
         rainSize: 13.0,
       },
       transition_rain: {
-        bg: 0x1e293b,
-        fogColor: 0x2a384c,
-        fogDensity: 0.0024,
-        horizon: 0x3b4a5e,
-        zenith: 0x131c2b,
+        bg: 0x1b2636,
+        fogColor: 0x263549,
+        fogDensity: 0.0022,
+        horizon: 0x384a60,
+        zenith: 0x111a28,
         starsVisible: false,
+        exposure: 0.95,
         ambientColor: 0x94a3b8,
-        ambientInt: 0.44,
-        hemiSky: 0x64748b,
-        hemiGround: 0x182232,
-        hemiInt: 0.68,
-        keyColor: 0x94a3b8,
-        keyInt: 0.78,
-        keyPos: [140, 180, 110],
-        rimColor: 0x7dd3fc,
-        rimInt: 0.42,
-        beamScale: 0.65,
-        stageScale: 0.72,
-        xyloGlow: 0.55,
+        ambientInt: 0.42,
+        hemiSky: 0x4a5f78,
+        hemiGround: 0x18202b,
+        hemiInt: 0.60,
+        keyColor: 0x9bb7d6,
+        keyInt: 0.65,
+        keyPos: [80, 220, 70],
+        rimColor: 0x6482b0,
+        rimInt: 0.52,
+        beamScale: 0.55,
+        stageScale: 0.65,
+        stageAccentInt: 0.55,
+        stageAccentL: 0x7ec8ff,
+        stageAccentR: 0x60a5fa,
+        ledEmissive: 0.92,
+        xyloGlow: 0.70,
         crowdRatio: 0.80,
         rainCount: 3000,
         rainSpeed: 32.0,
@@ -3458,24 +3789,29 @@ export class PovScene {
       },
       peak_show: {
         bg: 0x03040a,
-        fogColor: 0x0B1020,
-        fogDensity: 0.0012,
+        fogColor: 0x090e1c,
+        fogDensity: 0.00125,
         horizon: 0x0c1328,
         zenith: 0x03040a,
         starsVisible: true,
-        ambientColor: 0x8fa2ff,
-        ambientInt: 0.3,
-        hemiSky: 0x9db8e8,
-        hemiGround: 0x3a322c,
-        hemiInt: 0.85,
-        keyColor: 0xeef4ff,
-        keyInt: 1.15,
+        exposure: 1.00,
+        ambientColor: 0x455f96,
+        ambientInt: 0.24,
+        hemiSky: 0x182345,
+        hemiGround: 0x080a12,
+        hemiInt: 0.32,
+        keyColor: 0x455f96,
+        keyInt: 0.27,
         keyPos: [140, 180, 110],
-        rimColor: 0xffd9b3,
-        rimInt: 0.45,
+        rimColor: 0xb56bff,
+        rimInt: 0.75,
         beamScale: 1.0,
         stageScale: 1.0,
-        xyloGlow: 1.0,
+        stageAccentInt: 1.0,
+        stageAccentL: 0x38bdf8,
+        stageAccentR: 0xf472b6,
+        ledEmissive: 1.65,
+        xyloGlow: 1.65,
         crowdRatio: 1.0,
         rainCount: 0,
         rainSpeed: 24.0,
@@ -3487,27 +3823,75 @@ export class PovScene {
     };
     const cfg = presets[valid];
     if (this._way && this.wayGroup.visible && !this.wayfinding) {
-      this.scene.background = new THREE.Color(cfg.bg);
-      this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
-      if (this._way.skyMesh?.material?.uniforms) {
-        const u = this._way.skyMesh.material.uniforms;
-        if (u.uTop) u.uTop.value.setHex(cfg.zenith);
-        if (u.uHorizon) u.uHorizon.value.setHex(cfg.horizon);
-        if (u.uStars) u.uStars.value = cfg.starsVisible ? 1.0 : 0.0;
+      if (!this.scene.background || !this.scene.background.isColor) {
+        this.scene.background = new THREE.Color(cfg.bg);
       }
-      if (this._wayLightRig && this._wayLightRig.length >= 3) {
-        const [hemi, keyLight, rimLight] = this._wayLightRig;
-        hemi.color.setHex(cfg.hemiSky);
-        hemi.groundColor.setHex(cfg.hemiGround);
-        hemi.intensity = cfg.hemiInt;
-        keyLight.color.setHex(cfg.keyColor);
-        keyLight.intensity = cfg.keyInt;
-        keyLight.position.set(cfg.keyPos[0], cfg.keyPos[1], cfg.keyPos[2]);
-        rimLight.color.setHex(cfg.rimColor);
-        rimLight.intensity = cfg.rimInt;
+      if (!this.scene.fog) {
+        this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
       }
-      this._wayStageScale = cfg.stageScale;
-      this._wayBeamScale = cfg.beamScale;
+      const instant = Boolean(this.reducedMotion || !this._wayPhaseInitialized);
+      this._wayPhaseInitialized = true;
+      const targetState = {
+        bg: new THREE.Color(cfg.bg),
+        fogColor: new THREE.Color(cfg.fogColor),
+        fogDensity: cfg.fogDensity,
+        zenith: new THREE.Color(cfg.zenith),
+        horizon: new THREE.Color(cfg.horizon),
+        stars: cfg.starsVisible ? 1.0 : 0.0,
+        exposure: cfg.exposure,
+        hemiSky: new THREE.Color(cfg.hemiSky),
+        hemiGround: new THREE.Color(cfg.hemiGround),
+        hemiInt: cfg.hemiInt,
+        keyColor: new THREE.Color(cfg.keyColor),
+        keyInt: cfg.keyInt,
+        keyPos: new THREE.Vector3(cfg.keyPos[0], cfg.keyPos[1], cfg.keyPos[2]),
+        rimColor: new THREE.Color(cfg.rimColor),
+        rimInt: cfg.rimInt,
+        stageScale: cfg.stageScale,
+        beamScale: cfg.beamScale,
+        stageAccentInt: cfg.stageAccentInt,
+        stageAccentL: new THREE.Color(cfg.stageAccentL),
+        stageAccentR: new THREE.Color(cfg.stageAccentR),
+        ledEmissive: cfg.ledEmissive,
+        xyloGlow: cfg.xyloGlow,
+      };
+      if (instant) {
+        this._wayPhaseLerp = null;
+        this._applyWayLightingSnapshot(targetState);
+      } else {
+        const rig = this._wayLightRig || [];
+        const [hemi, keyLight, rimLight, accentL, accentR] = rig;
+        const skyU = this._way.skyMesh?.material?.uniforms;
+        this._wayPhaseLerp = {
+          startMs: performance.now(),
+          durationMs: 700,
+          from: {
+            bg: this.scene.background.clone(),
+            fogColor: this.scene.fog.color.clone(),
+            fogDensity: this.scene.fog.density,
+            zenith: skyU?.uTop?.value ? skyU.uTop.value.clone() : targetState.zenith.clone(),
+            horizon: skyU?.uHorizon?.value ? skyU.uHorizon.value.clone() : targetState.horizon.clone(),
+            stars: skyU?.uStars ? skyU.uStars.value : targetState.stars,
+            exposure: this.renderer.toneMappingExposure,
+            hemiSky: hemi ? hemi.color.clone() : targetState.hemiSky.clone(),
+            hemiGround: hemi ? hemi.groundColor.clone() : targetState.hemiGround.clone(),
+            hemiInt: hemi ? hemi.intensity : targetState.hemiInt,
+            keyColor: keyLight ? keyLight.color.clone() : targetState.keyColor.clone(),
+            keyInt: keyLight ? keyLight.intensity : targetState.keyInt,
+            keyPos: keyLight ? keyLight.position.clone() : targetState.keyPos.clone(),
+            rimColor: rimLight ? rimLight.color.clone() : targetState.rimColor.clone(),
+            rimInt: rimLight ? rimLight.intensity : targetState.rimInt,
+            stageScale: this._wayStageScale ?? targetState.stageScale,
+            beamScale: this._wayBeamScale ?? targetState.beamScale,
+            stageAccentInt: this._wayStageAccentInt ?? targetState.stageAccentInt,
+            stageAccentL: accentL ? accentL.color.clone() : targetState.stageAccentL.clone(),
+            stageAccentR: accentR ? accentR.color.clone() : targetState.stageAccentR.clone(),
+            ledEmissive: this._wayLedEmissive ?? targetState.ledEmissive,
+            xyloGlow: this._way.crowdXylo?.uniforms?.uGlow?.value ?? targetState.xyloGlow,
+          },
+          to: targetState,
+        };
+      }
       if (this._way.stageLights) {
         const fx = this._way.stageLights;
         const showStage = cfg.stageScale > 0.01;
@@ -3530,7 +3914,6 @@ export class PovScene {
         if (this._way.crowdXylo?.points) {
           this._way.crowdXylo.points.visible = cfg.xyloGlow > 0.01 && activeCount > 0;
           this._way.crowdXylo.geometry.setDrawRange(0, activeCount);
-          this._way.crowdXylo.uniforms.uGlow.value = cfg.xyloGlow;
         }
       }
       return;
@@ -4009,13 +4392,106 @@ export class PovScene {
     return ok;
   }
 
+  _applyWayLightingSnapshot(snap) {
+    if (!this._way) return;
+    if (this.scene.background && this.scene.background.isColor) {
+      this.scene.background.copy(snap.bg);
+    }
+    if (this.scene.fog) {
+      this.scene.fog.color.copy(snap.fogColor);
+      this.scene.fog.density = snap.fogDensity;
+    }
+    if (this._way.skyMesh?.material?.uniforms) {
+      const u = this._way.skyMesh.material.uniforms;
+      if (u.uTop) u.uTop.value.copy(snap.zenith);
+      if (u.uHorizon) u.uHorizon.value.copy(snap.horizon);
+      if (u.uStars) u.uStars.value = snap.stars;
+    }
+    if (this.renderer && this.layout?.kind !== 'cinema') {
+      this.renderer.toneMappingExposure = snap.exposure;
+    }
+    if (this._wayLightRig && this._wayLightRig.length >= 3) {
+      const [hemi, keyLight, rimLight, accentL, accentR] = this._wayLightRig;
+      hemi.color.copy(snap.hemiSky);
+      hemi.groundColor.copy(snap.hemiGround);
+      hemi.intensity = snap.hemiInt;
+      keyLight.color.copy(snap.keyColor);
+      keyLight.intensity = snap.keyInt;
+      keyLight.position.copy(snap.keyPos);
+      rimLight.color.copy(snap.rimColor);
+      rimLight.intensity = snap.rimInt;
+      if (accentL) {
+        accentL.color.copy(snap.stageAccentL);
+        accentL.intensity = 65 * snap.stageAccentInt;
+      }
+      if (accentR) {
+        accentR.color.copy(snap.stageAccentR);
+        accentR.intensity = 60 * snap.stageAccentInt;
+      }
+    }
+    this._wayStageScale = snap.stageScale;
+    this._wayBeamScale = snap.beamScale;
+    this._wayStageAccentInt = snap.stageAccentInt;
+    this._wayLedEmissive = snap.ledEmissive;
+    if (this._way.crowdXylo?.uniforms?.uGlow) {
+      this._way.crowdXylo.uniforms.uGlow.value = snap.xyloGlow;
+    }
+    if (this._way.ledScreens?.length) {
+      for (const entry of this._way.ledScreens) {
+        if (entry?.material) entry.material.emissiveIntensity = snap.ledEmissive;
+      }
+    }
+  }
+
+  _stepWayPhaseLerp() {
+    const tr = this._wayPhaseLerp;
+    if (!tr || !this._way || !this.wayGroup.visible || this.wayfinding) return;
+    const rawT = Math.min(1, Math.max(0, (performance.now() - tr.startMs) / tr.durationMs));
+    const t = rawT * rawT * (3 - 2 * rawT); // smoothstep
+    const { from, to } = tr;
+    const lerpNum = (a, b) => a + (b - a) * t;
+    this._applyWayLightingSnapshot({
+      bg: from.bg.clone().lerp(to.bg, t),
+      fogColor: from.fogColor.clone().lerp(to.fogColor, t),
+      fogDensity: lerpNum(from.fogDensity, to.fogDensity),
+      zenith: from.zenith.clone().lerp(to.zenith, t),
+      horizon: from.horizon.clone().lerp(to.horizon, t),
+      stars: lerpNum(from.stars, to.stars),
+      exposure: lerpNum(from.exposure, to.exposure),
+      hemiSky: from.hemiSky.clone().lerp(to.hemiSky, t),
+      hemiGround: from.hemiGround.clone().lerp(to.hemiGround, t),
+      hemiInt: lerpNum(from.hemiInt, to.hemiInt),
+      keyColor: from.keyColor.clone().lerp(to.keyColor, t),
+      keyInt: lerpNum(from.keyInt, to.keyInt),
+      keyPos: from.keyPos.clone().lerp(to.keyPos, t),
+      rimColor: from.rimColor.clone().lerp(to.rimColor, t),
+      rimInt: lerpNum(from.rimInt, to.rimInt),
+      stageScale: lerpNum(from.stageScale, to.stageScale),
+      beamScale: lerpNum(from.beamScale, to.beamScale),
+      stageAccentInt: lerpNum(from.stageAccentInt, to.stageAccentInt),
+      stageAccentL: from.stageAccentL.clone().lerp(to.stageAccentL, t),
+      stageAccentR: from.stageAccentR.clone().lerp(to.stageAccentR, t),
+      ledEmissive: lerpNum(from.ledEmissive, to.ledEmissive),
+      xyloGlow: lerpNum(from.xyloGlow, to.xyloGlow),
+    });
+    if (rawT >= 1) {
+      this._wayPhaseLerp = null;
+    }
+  }
+
   getTimelapseState() {
     const way = this._way;
     const skyU = way?.skyMesh?.material?.uniforms;
+    const rig = this._wayLightRig || [];
     return {
       phase: this.concertPhase || 'peak_show',
       wayActive: Boolean(way && this.wayGroup.visible),
       wayfinding: Boolean(this.wayfinding),
+      toneMappingExposure: Number((this.renderer?.toneMappingExposure ?? 1).toFixed(3)),
+      hemiInt: rig[0] ? Number(rig[0].intensity.toFixed(3)) : null,
+      keyInt: rig[1] ? Number(rig[1].intensity.toFixed(3)) : null,
+      rimInt: rig[2] ? Number(rig[2].intensity.toFixed(3)) : null,
+      xyloGlow: way?.crowdXylo?.uniforms?.uGlow ? Number(way.crowdXylo.uniforms.uGlow.value.toFixed(3)) : null,
       bgHex: this.scene.background && this.scene.background.getHexString ? `#${this.scene.background.getHexString()}` : null,
       skyTopHex: skyU?.uTop?.value ? `#${skyU.uTop.value.getHexString()}` : null,
       skyHorizonHex: skyU?.uHorizon?.value ? `#${skyU.uHorizon.value.getHexString()}` : null,
@@ -4090,16 +4566,22 @@ export class PovScene {
     };
   }
 
-  /** 3 lampu global ringan, tanpa bayangan: fill hemisfer + key + rim hangat. */
+  /** 3 lampu global + 2 stage concert accent PointLight ringan tanpa bayangan. */
   _wayLights() {
-    const hemi = new THREE.HemisphereLight(0x9db8e8, 0x3a322c, 0.85);
-    const key = new THREE.DirectionalLight(0xeef4ff, 1.15);
+    const hemi = new THREE.HemisphereLight(0x182345, 0x080a12, 0.32);
+    const key = new THREE.DirectionalLight(0x455f96, 0.27);
     key.position.set(140, 180, 110);
     key.castShadow = false;
-    const rim = new THREE.DirectionalLight(0xffd9b3, 0.45);
+    const rim = new THREE.DirectionalLight(0xb56bff, 0.75);
     rim.position.set(-130, 90, -120);
     rim.castShadow = false;
-    return [hemi, key, rim];
+    const stageAccentL = new THREE.PointLight(0x38bdf8, 65, 135, 1.6);
+    stageAccentL.position.set(-28, 22, -48);
+    stageAccentL.castShadow = false;
+    const stageAccentR = new THREE.PointLight(0xf472b6, 60, 135, 1.6);
+    stageAccentR.position.set(28, 22, -48);
+    stageAccentR.castShadow = false;
+    return [hemi, key, rim, stageAccentL, stageAccentR];
   }
 
   /** Kubah langit malam konser Jakarta (zenith 0x03040a, horizon 0x0c1328) + bintang dalam 1 draw call. */
@@ -5966,6 +6448,7 @@ export class PovScene {
       }
       mesh.instanceMatrix.needsUpdate = true;
     }
+    this._stepWayPhaseLerp();
     if (way.stageLights) {
       const fx = way.stageLights;
       const motion = this.reducedMotion ? 0 : time;
@@ -6146,5 +6629,6 @@ export class PovScene {
       );
     }
     this.renderer.render(this.scene, camera);
+    this._updateYouTubeScreenTransform();
   }
 }

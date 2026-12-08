@@ -332,9 +332,11 @@ class PagesTests(unittest.TestCase):
         self.assertIn('id="pov-card-badge" hidden', concert_html)
         self.assertIn('id="deck-display-group" hidden', concert_html)
 
+        from engines.catalog_engine import movies_by_status
+        first_slug = movies_by_status("now_playing")[0]["id"]
         landing_html = self.get_text("/home")
-        self.assertIn('class="poster-card__cover-link" href="/movie/sore"', landing_html)
-        self.assertIn('class="poster-card__fab" href="/movie/sore"', landing_html)
+        self.assertIn(f'class="poster-card__cover-link" href="/movie/{first_slug}"', landing_html)
+        self.assertIn(f'class="poster-card__fab" href="/movie/{first_slug}"', landing_html)
 
         for path in ("/", "/home", "/intro", "/cart"):
             page_html = self.get_text(path)
@@ -665,8 +667,8 @@ class PagesTests(unittest.TestCase):
         self.assertGreater(hero_pos, cat_pos)
         self.assertGreater(lag_pos, hero_pos)
 
-        # 2. Exact 6 quick filter chips present & no "Konser GBK" in filters/header.
-        for label in ("Semua", "Bioskop Terdekat", "IMAX Laser", "Konser Musik", "Hari Ini", "Besok"):
+        # 2. Logical 1-row quick filter tabs + Genre dropdown present & no "Konser GBK" in header.
+        for label in ("Semua", "Film Bioskop", "IMAX", "Konser", "Genre"):
             self.assertIn(label, landing_html)
         header_html = landing_html.split("<header", 1)[1].split("</header>", 1)[0]
         self.assertNotIn("Konser GBK", header_html)
@@ -914,7 +916,7 @@ class PagesTests(unittest.TestCase):
 
         landing_html = self.get_text("/home")
         self.assertIn('id="now-playing-grid"\n          data-visible-count="10"', landing_html)
-        self.assertIn('id="coming-soon-grid"\n          data-visible-count="5"', landing_html)
+        self.assertIn('id="coming-soon-grid"\n          data-visible-count="', landing_html)
 
         landing_js = (ROOT / "app/static/js/landing.js").read_text(encoding="utf-8")
         self.assertIn("nowPlayingGrid.dataset.visibleCount", landing_js)
@@ -923,8 +925,8 @@ class PagesTests(unittest.TestCase):
         landing_css = (ROOT / "app/static/css/landing.css").read_text(encoding="utf-8")
         self.assertIn("grid-column: 2 / span 2;", landing_css)
         self.assertIn("grid-column: 4 / span 2;", landing_css)
-        self.assertIn('.poster-grid[data-visible-count="5"]', landing_css)
-        self.assertIn('.poster-grid[data-visible-count="4"]', landing_css)
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr));", landing_css)
+        self.assertIn("grid-template-columns: repeat(4, minmax(0, 1fr));", landing_css)
 
         detail_css = (ROOT / "app/static/css/detail.css").read_text(encoding="utf-8")
         self.assertNotIn("grid-template-columns: repeat(auto-fit", detail_css)

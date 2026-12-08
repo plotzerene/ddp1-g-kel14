@@ -487,16 +487,20 @@ html[data-theme="light"] .produksi-section__heading {
 .produksi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   gap: 14px;
 }
 
 .spec-card {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
   padding: 14px 16px;
   min-height: 96px; /* kanvas 03A: kartu produksi 284x96 */
-  align-content: center;
-  border-radius: 12px;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 16px;
   background: #161F30;
   border: 1px solid #334155;
 }

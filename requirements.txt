@@ -1,6 +1,6 @@
-# Dependensi inti web & rekomendasi film (Scikit-learn)
+# Dependensi inti web & PostgreSQL (Vercel Serverless < 250 MB)
 Flask>=3.0,<4
 python-dotenv>=1.0
 certifi
 requests>=2.31
-scikit-learn>=1.4
+psycopg2-binary>=2.9,<3
