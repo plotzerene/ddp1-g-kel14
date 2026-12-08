@@ -374,6 +374,64 @@ def active_order_owner() -> str:
     return f"sess:{owner}"
 
 
+DEFAULT_CINEMA_NAME = "AGORA MALL XXI"
+DEFAULT_CINEMA_DATE = "Sabtu, 14 Nov 2026"
+DEFAULT_CINEMA_TIME = "19:00 WIB"
+
+
+def make_booking_seat_key(
+    venue_id: str,
+    seat_id: str,
+    event_id: str = "",
+    cinema: str = "",
+    show_date: str = "",
+    show_time: str = "",
+) -> str:
+    """Kunci komposit booking kursi (anti double-booking per film+bioskop+tanggal+jam)."""
+    vid = str(venue_id or "").strip()
+    sid = str(seat_id or "").strip()
+    if vid.startswith("gbk"):
+        return f"{vid}|{sid}"
+    ev = str(event_id or "").strip().lower()
+    cin = str(cinema or DEFAULT_CINEMA_NAME).strip().lower()
+    dt = str(show_date or DEFAULT_CINEMA_DATE).strip().lower()
+    tm = str(show_time or DEFAULT_CINEMA_TIME).strip().lower()
+    if tm.endswith(" wib"):
+        tm = tm[:-4].strip()
+    return f"{vid}|{sid}|{ev}|{cin}|{dt}|{tm}"
+
+
+def booking_key_for_item(item: dict[str, Any] | CartItem) -> str:
+    """Bangun kunci komposit booking kursi dari objek CartItem atau dict item."""
+    if isinstance(item, CartItem):
+        pov = item.pov if isinstance(item.pov, dict) else {}
+        return make_booking_seat_key(
+            item.venue_id,
+            item.seat_id,
+            event_id=item.event_id,
+            cinema=str(pov.get("cinema_name") or ""),
+            show_date=str(pov.get("show_date") or ""),
+            show_time=str(pov.get("show_time") or ""),
+        )
+    pov = item.get("pov") if isinstance(item.get("pov"), dict) else {}
+    return make_booking_seat_key(
+        str(item.get("venue_id") or ""),
+        str(item.get("seat_id") or ""),
+        event_id=str(item.get("event_id") or ""),
+        cinema=str(pov.get("cinema_name") or ""),
+        show_date=str(pov.get("show_date") or ""),
+        show_time=str(pov.get("show_time") or ""),
+    )
+
+
+class SeatAlreadyBookedError(Exception):
+    """Dilempar saat kursi sudah terpesan (PAID) oleh pesanan lain."""
+
+    def __init__(self, seat_keys: list[str]) -> None:
+        self.seat_keys = list(seat_keys)
+        super().__init__("Kursi yang dipilih sudah dipesan oleh pembeli lain.")
+
+
 class OrderStore:
     """Penyimpan daftar pesanan persisten (PENDING, PAID, CANCELLED, EXPIRED) di DB (Supabase/SQLite)."""
 
@@ -471,6 +529,7 @@ class OrderStore:
         if status in ("CANCELLED", "EXPIRED"):
             db.execute("DELETE FROM booked_seats WHERE order_code = ?", (code,))
         elif status in ("PAID", "PENDING"):
+            conflicts: list[str] = []
             for entry in items:
                 if not isinstance(entry, dict):
                     continue
@@ -478,7 +537,27 @@ class OrderStore:
                 seat_id = str(entry.get("seat_id") or "")
                 if not venue_id or not seat_id:
                     continue
-                seat_key = f"{venue_id}|{seat_id}"
+                seat_key = booking_key_for_item(entry)
+                existing_seat = db.fetchone(
+                    "SELECT order_code, status FROM booked_seats WHERE seat_key = ?",
+                    (seat_key,),
+                )
+                if (
+                    existing_seat
+                    and existing_seat.get("status") == "PAID"
+                    and str(existing_seat.get("order_code") or "") != code
+                ):
+                    conflicts.append(seat_key)
+            if conflicts:
+                raise SeatAlreadyBookedError(conflicts)
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                venue_id = str(entry.get("venue_id") or "")
+                seat_id = str(entry.get("seat_id") or "")
+                if not venue_id or not seat_id:
+                    continue
+                seat_key = booking_key_for_item(entry)
                 db.execute(
                     """
                     INSERT INTO booked_seats (
@@ -589,6 +668,31 @@ class OrderStore:
                 self._sync_order_tables(db, owner, entry)
                 db.commit()
                 return dict(entry)
+
+    def find_booked_conflicts(
+        self,
+        seat_keys: list[str],
+        *,
+        exclude_order_code: str | None = None,
+    ) -> list[str]:
+        from engines.db import get_connection
+
+        conflicts: list[str] = []
+        if not seat_keys:
+            return conflicts
+        with get_connection(self._db_path) as db:
+            for key in seat_keys:
+                row = db.fetchone(
+                    "SELECT order_code, status FROM booked_seats WHERE seat_key = ?",
+                    (key,),
+                )
+                if (
+                    row
+                    and row.get("status") == "PAID"
+                    and (not exclude_order_code or str(row.get("order_code") or "") != exclude_order_code)
+                ):
+                    conflicts.append(key)
+        return conflicts
 
     def is_seat_booked(self, seat_key: str) -> bool:
         from engines.db import get_connection

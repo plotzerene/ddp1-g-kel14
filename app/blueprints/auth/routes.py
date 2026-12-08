@@ -67,7 +67,7 @@ def register():
     full_name = str(data.get("full_name") or data.get("name") or (email.split("@")[0].title() if email else "User")).strip()
     npm = data.get("npm")
 
-    if not email or not re.match(r"^[^@]+@[^@]+\.[^@]+$", email):
+    if not email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return jsonify({"status": "error", "message": "Format email belum benar."}), 400
 
     if len(password) < 8:
@@ -88,6 +88,11 @@ def register():
         return jsonify({"status": "error", "message": "Gagal mendaftarkan akun. Coba lagi beberapa saat."}), 500
 
     _set_session_user(user.user_id, user.email, user.name, user.is_ui_student, npm=npm)
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
 
     return jsonify({
         "status": "success",
@@ -110,7 +115,7 @@ def login():
     if not email or not password:
         return jsonify({"status": "error", "message": "Email dan kata sandi wajib diisi."}), 400
 
-    if not re.match(r"^[^@]+@[^@]+\.[^@]+$", email) or len(password) < 6:
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(password) < 6:
         return jsonify({"status": "error", "message": "Email atau kata sandi salah."}), 401
 
     am = get_auth_manager()
@@ -122,6 +127,11 @@ def login():
         return jsonify({"status": "error", "message": "Gagal memverifikasi akun. Coba lagi."}), 500
 
     _set_session_user(user.user_id, user.email, user.name, user.is_ui_student)
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
 
     return jsonify({
         "status": "success",
@@ -282,6 +292,8 @@ def logout():
     session.pop("is_ui_student", None)
     session.pop("sso_authenticated", None)
     session.pop("user", None)
+    session.pop("tiketpov_last_order", None)
+    session.pop("tiketpov_pending_order", None)
 
     if request.is_json or request.headers.get("Accept") == "application/json":
         return jsonify({"status": "success", "message": "Logout berhasil."}), 200

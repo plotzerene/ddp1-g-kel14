@@ -128,8 +128,9 @@ def asset_exists(relative: str) -> bool:
     if not relative:
         return False
     return (
-        (STATIC_ASSET_DIR / relative).is_file()
-        or (APP_DIR / "static" / relative).is_file()
+        (APP_DIR / "static" / relative).is_file()
+        or (APP_DIR / "static" / "images" / relative).is_file()
+        or (STATIC_ASSET_DIR / relative).is_file()
     )
 
 
@@ -137,10 +138,12 @@ def asset_url(relative: str) -> str | None:
     """URL statis sebuah aset, atau None bila filenya tidak ada."""
     if not relative:
         return None
-    if (STATIC_ASSET_DIR / relative).is_file():
-        return f"{ASSET_URL_PREFIX}/{relative}"
     if (APP_DIR / "static" / relative).is_file():
         return f"/static/{relative}"
+    if (APP_DIR / "static" / "images" / relative).is_file():
+        return f"/static/images/{relative}"
+    if (STATIC_ASSET_DIR / relative).is_file():
+        return f"{ASSET_URL_PREFIX}/{relative}"
     return None
 
 

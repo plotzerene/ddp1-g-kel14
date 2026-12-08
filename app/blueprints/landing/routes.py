@@ -14,7 +14,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, render_template, request, url_for
 
 from ...shared_state import EVENTS, OFFICIAL_MERCH_CATALOG, Cart, MerchCart, get_event, price_for_film_venue
-from engines.catalog_engine import catalog_by_id as load_catalog_by_id, movies_by_status, resolve_poster_url
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id, display_rating, movies_by_status, resolve_poster_url
 from engines.recommender_engine import recommend_movies, score_movies
 from app.blueprints.onboarding.routes import reset_user_onboarding, resolve_user_onboarding
 
@@ -89,7 +89,7 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
         "meta_line": f"2D \u2022 {duration} \u2022 {genres}" if genres else f"2D \u2022 {duration}",
         "detail_endpoint": "events.movie",
         "detail_slug": event.event_id,
-        "rating": round(float(meta.get("imdb_rating") or meta.get("rating") or 7.5), 1),
+        "rating": display_rating(meta),
         "popularity": float(meta.get("popularity") or 0.0),
         "release_date": str(meta.get("release_date") or ""),
         "year": meta.get("year") or "",
@@ -220,6 +220,8 @@ def index():
         yt_id = meta.get("trailer_youtube_id") or meta.get("embed_id")
         rec["trailer_embed"] = f"https://www.youtube-nocookie.com/embed/{yt_id}" if yt_id else ""
         rec["viz_url"] = url_for("visualizer.index", type="cinema", film=rec["id"])
+        rec["is_coming_soon"] = meta.get("status") == "coming_soon"
+        rec["display_rating"] = display_rating(meta) if meta else display_rating(rec)
 
     # 4. Coming Soon (100% dari API status=coming_soon, deduplikasi ketat terhadap now_playing)
     api_coming_soon = sorted(

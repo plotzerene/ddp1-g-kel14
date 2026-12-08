@@ -65,10 +65,14 @@
       </header>
 
       <div class="movie-badges-row">
-        {% if movie.imdb_rating or movie.rating %}
+        {% if not is_coming_soon and display_rating %}
         <span class="meta-badge meta-badge-rating rating-star">
           <svg class="i" aria-hidden="true"><use href="#i-star"/></svg>
-          <span>IMDb <strong>{{ movie.imdb_rating or movie.rating }}</strong> / 10</span>
+          <span>IMDb <strong>{{ display_rating }}</strong> / 10</span>
+        </span>
+        {% elif is_coming_soon %}
+        <span class="meta-badge meta-badge-neutral">
+          <span>Segera Tayang{% if release_date %} &bull; {{ release_date }}{% endif %}</span>
         </span>
         {% endif %}
         {% if movie.year %}
@@ -151,7 +155,7 @@
           </button>
           <a class="detail__cta liquid-glass-pill liquid-glass-pill--accent" href="{{ buy_url }}">
             <svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg>
-            Pilih Jadwal &amp; Kursi &rarr;
+            {% if is_coming_soon %}Pilih Jadwal &amp; Kursi (Segera Tayang) &rarr;{% else %}Pilih Jadwal &amp; Kursi &rarr;{% endif %}
           </a>
         </div>
       </div>
@@ -159,7 +163,25 @@
   </section>
 
   {# Schedule & Location View (FigCraft 02B #2208 / #3944) #}
-  {% if date_list and cinema_list %}
+  {% if is_coming_soon %}
+  <section class="schedule-section schedule-section--upcoming" id="jadwal-lokasi" aria-labelledby="jadwal-heading">
+    <header class="schedule-movie-bar">
+      <div class="schedule-movie-bar__meta">
+        <h2 class="schedule-title" id="jadwal-heading">{{ movie.title }} &bull; Segera Tayang</h2>
+        <p class="schedule-sub">
+          Jadwal tayang bioskop belum dibuka.{% if release_date %} Perkiraan rilis: {{ release_date }}.{% endif %}
+          {% if cinema_list and cinema_list[0].studios %}
+          Estimasi tiket: {% for st in cinema_list[0].studios %}{{ st.type }} ({{ st.price | rupiah_short }}){% if not loop.last %} &bull; {% endif %}{% endfor %}.
+          {% endif %}
+        </p>
+      </div>
+      <span class="status-badge-inline">
+        <span class="status-tayang-pill__dot" aria-hidden="true"></span>
+        <span>Segera Tayang</span>
+      </span>
+    </header>
+  </section>
+  {% elif date_list and cinema_list %}
   <section class="schedule-section" id="jadwal-lokasi" aria-labelledby="jadwal-heading">
     <header class="schedule-movie-bar">
       <div class="schedule-movie-bar__meta">

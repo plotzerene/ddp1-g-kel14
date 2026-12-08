@@ -13,18 +13,23 @@ from ...assets_sync import POSTER_FALLBACK_REL, asset_url
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
 
 from ...shared_state import (
+    OFFICIAL_MERCH_CATALOG,
     VENUE_ADDONS,
     AddonCart,
     AddressBook,
     Cart,
     CartItem,
     MerchCart,
+    SeatAlreadyBookedError,
     active_order_owner,
+    booking_key_for_item,
     current_user,
     get_event,
     get_order_store,
     is_guest_checkout,
+    price_for_film_venue,
 )
+from ..visualizer.models import get_venue
 
 checkout_bp = Blueprint("checkout", __name__, template_folder="templates")
 
@@ -88,6 +93,70 @@ PAYMENT_GROUPS: list[dict] = [
 CINEMA_ADMIN_FEE = 3_000        # per tiket bioskop
 CONCERT_TAX_RATE = 0.15         # pajak pemerintah (tertulis di peta kategori resmi)
 CONCERT_FEE_RATE = 0.05         # convenience fee
+
+
+def _reprice_cart_items(items: list[CartItem]) -> list[CartItem]:
+    """Hitung ulang harga resmi setiap tiket dari server (anti price-tampering)."""
+    repriced: list[CartItem] = []
+    for item in items:
+        official_price = item.price
+        try:
+            venue = get_venue(item.venue_id)
+            if venue.kind.value == "cinema":
+                official_price = price_for_film_venue(item.event_id or None, venue.venue_id)
+            else:
+                seat = venue.resolve_seat({"seat_id": item.seat_id})
+                official_price = int(seat.price)
+        except Exception:
+            if official_price <= 0:
+                official_price = price_for_film_venue(item.event_id or None, item.venue_id)
+        repriced.append(CartItem(
+            event_id=item.event_id,
+            venue_id=item.venue_id,
+            venue_name=item.venue_name,
+            seat_id=item.seat_id,
+            seat_label=item.seat_label,
+            category=item.category,
+            price=max(0, int(official_price)),
+            pov=dict(item.pov),
+        ))
+    return repriced
+
+
+def _reprice_addons(addons: list[dict]) -> list[dict]:
+    catalog = {entry["item_id"]: entry for entry in VENUE_ADDONS}
+    repriced: list[dict] = []
+    for entry in addons:
+        meta = catalog.get(str(entry.get("item_id") or ""))
+        if not meta:
+            continue
+        qty = max(1, min(10, int(entry.get("qty") or 1)))
+        unit_price = int(meta["price"])
+        repriced.append({
+            **entry,
+            "price": unit_price,
+            "qty": qty,
+            "line_total": unit_price * qty,
+        })
+    return repriced
+
+
+def _reprice_merch(merch_items: list[dict]) -> list[dict]:
+    catalog = {entry["item_id"]: entry for entry in OFFICIAL_MERCH_CATALOG}
+    repriced: list[dict] = []
+    for entry in merch_items:
+        meta = catalog.get(str(entry.get("item_id") or ""))
+        if not meta:
+            continue
+        qty = max(1, min(10, int(entry.get("qty") or 1)))
+        unit_price = int(meta["price"])
+        repriced.append({
+            **entry,
+            "price": unit_price,
+            "qty": qty,
+            "line_total": unit_price * qty,
+        })
+    return repriced
 
 
 def compute_totals(items: list[CartItem], addons: list[dict] | None = None) -> dict:
@@ -545,10 +614,10 @@ def create_pending():
     if not _can_submit_checkout(data):
         return jsonify(ok=False, error="Silakan masuk atau daftar akun terlebih dahulu untuk melanjutkan pemesanan."), 401
     checkout_mode = str(data.get("mode") or "ticket")
-    items = Cart().items()
-    addons = AddonCart().items()
+    items = _reprice_cart_items(Cart().items())
+    addons = _reprice_addons(AddonCart().items())
     merch_cart = MerchCart()
-    merch_items = merch_cart.items()
+    merch_items = _reprice_merch(merch_cart.items())
     if checkout_mode == "merch":
         if not merch_items:
             return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
@@ -562,6 +631,14 @@ def create_pending():
     channel = _channel_meta(method_key)
     existing = _active_pending_order(items)
     code = existing["code"] if existing else f"TP-{secrets.token_hex(4).upper()}"
+    if checkout_mode != "merch" and items:
+        seat_keys = [booking_key_for_item(i) for i in items]
+        conflicts = get_order_store().find_booked_conflicts(seat_keys, exclude_order_code=code)
+        if conflicts:
+            return jsonify(
+                ok=False,
+                error="Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain.",
+            ), 409
     now_ts = time.time()
     expires_ts = float(existing["expires_ts"]) if existing else now_ts + 900.0
     totals = (
@@ -590,7 +667,13 @@ def create_pending():
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
-    saved = get_order_store().upsert(active_order_owner(), order)
+    try:
+        saved = get_order_store().upsert(active_order_owner(), order)
+    except SeatAlreadyBookedError:
+        return jsonify(
+            ok=False,
+            error="Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain.",
+        ), 409
     session[PENDING_CODE_KEY] = saved["code"]
     return jsonify(ok=True, order=saved)
 
@@ -603,7 +686,15 @@ def cancel_order():
     action = str(data.get("action") or "cancel_order").strip()
     reason = str(data.get("reason") or "Dibatalkan oleh pengguna").strip()
     items = Cart().items()
-    target_code = str(data.get("order_code") or session.get(PENDING_CODE_KEY) or "").strip()
+    explicit_code = str(data.get("order_code") or "").strip()
+    target_code = str(explicit_code or session.get(PENDING_CODE_KEY) or "").strip()
+
+    if explicit_code and current_user():
+        owned = get_order_store().find(active_order_owner(), explicit_code)
+        if owned is None:
+            if request.is_json or "application/json" in request.headers.get("Accept", ""):
+                return jsonify(ok=False, error="Pesanan tidak ditemukan atau tidak memiliki akses."), 403
+            return redirect(url_for("checkout.profile"))
 
     if action == "change_method":
         if target_code and current_user():
@@ -695,21 +786,35 @@ def pay():
         return redirect(url_for("checkout.cart", auth="required", next=url_for("checkout.index")))
     checkout_mode = str(form_data.get("mode") or "ticket")
     cart_store = Cart()
-    items = cart_store.items()
-    addons = AddonCart().items()
+    items = _reprice_cart_items(cart_store.items())
+    addons = _reprice_addons(AddonCart().items())
     merch_cart = MerchCart()
-    merch_items = merch_cart.items()
+    merch_items = _reprice_merch(merch_cart.items())
+    wants_json = request.is_json or "application/json" in request.headers.get("Accept", "")
     if checkout_mode == "merch":
         if not merch_items:
+            if wants_json:
+                return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
             return redirect(url_for("checkout.cart"))
     elif not items and not addons:
+        if wants_json:
+            return jsonify(ok=False, error="Keranjang masih kosong."), 400
         return redirect(url_for("checkout.cart"))
     values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1)
     if errors:
         return _render_checkout(values, errors, status=400)
 
-    pending_code = session.pop(PENDING_CODE_KEY, None)
+    pending_code = session.get(PENDING_CODE_KEY)
     order_code = str(pending_code or f"TTKT-20261219-{secrets.randbelow(9000) + 1000}")
+    if checkout_mode != "merch" and items:
+        seat_keys = [booking_key_for_item(i) for i in items]
+        conflicts = get_order_store().find_booked_conflicts(seat_keys, exclude_order_code=order_code)
+        if conflicts:
+            msg = "Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain."
+            if wants_json:
+                return jsonify(ok=False, error=msg), 409
+            return _render_checkout(values, {"seat": msg}, status=409)
+    session.pop(PENDING_CODE_KEY, None)
     paid_at = datetime.now().strftime("%d %b %Y · %H.%M WIB")
     channel = _channel_meta(values["method"])
     totals = (
@@ -735,8 +840,14 @@ def pay():
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
+    try:
+        get_order_store().upsert(active_order_owner(), order)
+    except SeatAlreadyBookedError:
+        msg = "Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain."
+        if wants_json:
+            return jsonify(ok=False, error=msg), 409
+        return _render_checkout(values, {"seat": msg}, status=409)
     session[ORDER_SESSION_KEY] = order_code
-    get_order_store().upsert(active_order_owner(), order)
     if checkout_mode == "merch":
         merch_cart.clear()
     else:

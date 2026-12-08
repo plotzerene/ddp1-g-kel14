@@ -201,8 +201,11 @@ def api_onboarding_status():
 @onboarding_bp.post("/api/onboarding/preferences")
 def api_save_preferences():
     data = request.get_json(silent=True) or {}
+    raw_age = data.get("age")
+    if isinstance(raw_age, bool) or raw_age is None or str(raw_age).strip() == "":
+        return jsonify(ok=False, error="Umur harus berupa angka antara 10 sampai 99."), 400
     try:
-        age = int(data.get("age"))
+        age = int(raw_age)
     except (TypeError, ValueError):
         return jsonify(ok=False, error="Umur harus berupa angka antara 10 sampai 99."), 400
     if not 10 <= age <= 99:
@@ -223,7 +226,15 @@ def api_save_preferences():
     if not isinstance(raw_movies, list):
         return jsonify(ok=False, error="Format film favorit tidak valid."), 400
     valid_ids = catalog_by_id()
-    liked_movie_ids = [str(mid).strip() for mid in raw_movies if str(mid).strip() in valid_ids][:5]
+    seen_ids: set[str] = set()
+    liked_movie_ids: list[str] = []
+    for mid in raw_movies:
+        clean_id = str(mid).strip()
+        if clean_id in valid_ids and clean_id not in seen_ids:
+            seen_ids.add(clean_id)
+            liked_movie_ids.append(clean_id)
+            if len(liked_movie_ids) >= 5:
+                break
     if len(liked_movie_ids) < 3:
         return jsonify(ok=False, error="Pilih minimal 3 film favorit dulu."), 400
 

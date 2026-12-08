@@ -51,7 +51,7 @@ class AuthManager:
         clean_email = email.strip().lower()
         clean_name = (name or "").strip() or clean_email.split("@")[0].title()
 
-        if not re.match(r"^[^@]+@[^@]+\.[^@]+$", clean_email):
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
             raise AuthError("Format email tidak valid.")
 
         if len(password) < 8:

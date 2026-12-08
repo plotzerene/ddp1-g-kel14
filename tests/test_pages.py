@@ -410,14 +410,14 @@ class PagesTests(unittest.TestCase):
         for token in (
             ".hero-stage::before",
             'html[data-theme="dark"] .hero-stage::before',
-            'url("../reference_assets/images/bioskopbg.jpg")',
+            'url("../images/bioskopbg.jpg")',
             ".hero-stage__inner",
         ):
             self.assertIn(token, landing_css, f"Missing {token!r} in landing.css")
 
-        bg_asset = ROOT / "app/static/reference_assets/images/bioskopbg.jpg"
+        bg_asset = ROOT / "app/static/images/bioskopbg.jpg"
         self.assertTrue(bg_asset.is_file())
-        resp = self.client.get("/static/reference_assets/images/bioskopbg.jpg")
+        resp = self.client.get("/static/images/bioskopbg.jpg")
         try:
             self.assertEqual(resp.status_code, 200)
         finally:

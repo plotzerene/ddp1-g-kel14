@@ -75,3 +75,27 @@ def resolve_poster_url(movie: dict[str, Any], fallback_url: str = "/static/image
         if local_url:
             return local_url
     return fallback_url
+
+
+def display_rating(movie: dict[str, Any] | None) -> float | None:
+    """Kembalikan rating tampilan (> 0) untuk film tayang, atau None untuk coming_soon / tidak valid."""
+    if not isinstance(movie, dict):
+        return None
+    if str(movie.get("status") or "").strip().lower() == "coming_soon":
+        return None
+    raw = movie.get("imdb_rating")
+    if raw is None or raw == "":
+        raw = movie.get("rating")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        cleaned = raw.strip().upper()
+        if not cleaned or cleaned in ("N/A", "NONE", "NULL", "-"):
+            return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if val <= 0:
+        return None
+    return round(val, 1)

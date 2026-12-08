@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-{% set makara_url = asset_url("makara_ui.png") %}
+{% set makara_url = url_for('static', filename='images/makara_ui.png') %}
 
 <div class="landing-shell">
   <div id="catalog-section" class="catalog-landing-anchor"
@@ -195,7 +195,9 @@
                    onerror="this.onerror=null;this.src='{{ poster_fallback_url }}'">
             </a>
             <span class="rec-card__match num">{{ rec.match_score }}% Cocok</span>
-            <span class="rec-card__imdb num">&#9733; {{ rec.imdb_rating }}</span>
+            {% if not rec.is_coming_soon and rec.display_rating %}
+            <span class="rec-card__imdb num">&#9733; {{ rec.display_rating }}</span>
+            {% endif %}
             <div class="poster-card__hover-bar">
               {% if rec.trailer_embed %}
               <button class="poster-hover-btn" type="button"

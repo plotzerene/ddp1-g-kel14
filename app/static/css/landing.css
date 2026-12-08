@@ -87,7 +87,7 @@ body[data-step="landing"] .catalog-section > .container {
       rgba(255, 255, 255, 0.36) 0%,
       rgba(255, 255, 255, 0) 74%
     ),
-    url("../reference_assets/images/bioskopbg.jpg");
+    url("../images/bioskopbg.jpg");
   background-position: center 42%;
   background-size: cover;
   background-repeat: no-repeat;
@@ -107,7 +107,7 @@ html[data-theme="dark"] .hero-stage::before {
       rgba(11, 15, 23, 0.34) 0%,
       rgba(11, 15, 23, 0) 74%
     ),
-    url("../reference_assets/images/bioskopbg.jpg");
+    url("../images/bioskopbg.jpg");
 }
 
 .landing-shell {

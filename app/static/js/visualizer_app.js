@@ -18,6 +18,12 @@ const $ = (id) => document.getElementById(id);
 const fixed = (value, digits = 1) => Number(value).toFixed(digits);
 const venueUrl = (template, venueId) => template.replace('__VENUE__', encodeURIComponent(venueId));
 // Film pilihan dari landing: trailernya yang diputar di layar 3D dan judulnya yang masuk keranjang.
+const layoutParams = new URLSearchParams();
+if (boot.film) layoutParams.set('film', boot.film);
+if (boot.schedule && boot.schedule.cinema) layoutParams.set('cinema', boot.schedule.cinema);
+if (boot.schedule && boot.schedule.date) layoutParams.set('date', boot.schedule.date);
+if (boot.schedule && boot.schedule.time) layoutParams.set('time', boot.schedule.time);
+const layoutQuery = layoutParams.toString() ? `?${layoutParams.toString()}` : '';
 const filmQuery = boot.film ? `?film=${encodeURIComponent(boot.film)}` : '';
 
 const state = {
@@ -371,7 +377,7 @@ let wayfindingStep = 0;
 
 async function loadVenue(venueId, pushHistory = false) {
   if (scene) setVeil(true, 'Memuat venue…');
-  const layout = await api(venueUrl(boot.api.layout, venueId) + filmQuery);
+  const layout = await api(venueUrl(boot.api.layout, venueId) + layoutQuery);
   state.venueId = venueId;
   state.layout = layout;
   state.pov = null;
@@ -482,6 +488,7 @@ async function requestPov(mode = 'glide') {
     const pov = await postJson(boot.api.pov, {
       venue_id: state.venueId,
       selector: state.selector,
+      schedule: boot.schedule,
       body_height_cm: state.body,
       front_height_cm: state.front,
       target_id: state.targetId,

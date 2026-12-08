@@ -14,7 +14,7 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, request,
 from ...assets_sync import asset_url
 from ...shared_state import EVENTS, get_event, price_for_film_venue
 from ..visualizer.models import get_venue
-from engines.catalog_engine import catalog_by_id as load_catalog_by_id, resolve_poster_url
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id, display_rating, resolve_poster_url
 from engines.cinema_schedule_engine import XXI_CITIES, generate_cinema_schedules
 
 events_bp = Blueprint("events", __name__)
@@ -569,8 +569,10 @@ def movie(slug: str):
         active_city=active_city,
         available_formats=available_formats,
         min_price=min_price,
-        status_badge=details.get("status_badge", "Sedang Tayang di Bioskop"),
+        status_badge=details.get("status_badge") or ("Segera Tayang di Bioskop" if details.get("status") == "coming_soon" else "Sedang Tayang di Bioskop"),
         is_coming_soon=details.get("status") == "coming_soon",
+        display_rating=display_rating(details),
+        release_date=str(details.get("release_date") or ""),
         poster_url=poster_resolved or asset_url(event.poster),
         trailer_local=asset_url(event.trailer) if event.trailer else None,
         trailer_embed=yt_embed,

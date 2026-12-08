@@ -181,7 +181,7 @@
   {% include "components/footer.html" %}
   {% endblock %}
 
-  {% set makara_url = asset_url("makara_ui.png") %}
+  {% set makara_url = url_for('static', filename='images/makara_ui.png') %}
   <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
 
   {# Modal Autentikasi (Apple Liquid Glass Sheet) #}
