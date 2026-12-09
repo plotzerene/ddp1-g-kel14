@@ -41,7 +41,7 @@
   font-size: 0.85rem;
   white-space: nowrap;
   color: var(--color-foreground);
-  transition: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.38s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.38s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .pay-timer-pill[hidden] {
@@ -2364,7 +2364,7 @@ html .eticket-side-col .eticket-actions .btn--secondary,
   color: var(--text-primary, var(--fc-text, #F8FAFC)) !important;
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  transition: all 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.2s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 html .eticket-side-col .eticket-actions .btn--secondary:hover,
@@ -2875,7 +2875,7 @@ html body .checkout .checkout__section {
   height: 31px;
   border-radius: 9999px;
   background: rgba(120, 120, 128, 0.32);
-  transition: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color 0.38s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.38s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .ios-switch__track::after {
@@ -2888,7 +2888,7 @@ html body .checkout .checkout__section {
   border-radius: 50%;
   background: #FFFFFF;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16);
-  transition: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), width 0.38s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.38s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .ios-switch__input:checked + .ios-switch__track {

@@ -747,12 +747,25 @@ html[data-theme="light"] .museum-card__frame {
   }
   .ob-topbar {
     flex-wrap: wrap;
+    justify-content: space-between;
     padding: 10px 12px;
-    gap: 10px;
+    gap: 8px;
+  }
+  .ob-topbar__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .ob-topbar__actions .liquid-glass-pill {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 0.78rem;
   }
   .ob-step-pill {
     padding: 6px 10px;
     font-size: 0.78rem;
+    flex-shrink: 0;
   }
   .ob-step-pill__label {
     display: none;
@@ -766,6 +779,25 @@ html[data-theme="light"] .museum-card__frame {
   }
   .ob-city-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .ob-city-card {
+    padding: 12px;
+    overflow: hidden;
+  }
+  .ob-city-card__top {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .ob-city-card__name {
+    font-size: 0.86rem;
+    min-width: 0;
+  }
+  .ob-city-card__count {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    padding: 2px 7px;
   }
   .museum-stage {
     height: 364px;
