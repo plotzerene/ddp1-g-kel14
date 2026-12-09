@@ -89,10 +89,30 @@ PAYMENT_GROUPS: list[dict] = [
 CINEMA_ADMIN_FEE = 3_000        # per tiket bioskop
 CONCERT_TAX_RATE = 0.15         # pajak pemerintah (tertulis di peta kategori resmi)
 CONCERT_FEE_RATE = 0.05         # convenience fee
+SSO_STUDENT_DISCOUNT_RATE = 0.15  # potongan 15% harga dasar tiket untuk akun SSO UI terverifikasi
+PENDING_PAYMENT_SECONDS = 15 * 60
 
 
-def compute_totals(items: list[CartItem], addons: list[dict] | None = None) -> dict:
-    """Subtotal + biaya: bioskop kena biaya admin tetap, konser kena pajak 15% + fee 5% + add-on venue."""
+def _is_ui_student() -> bool:
+    user = current_user()
+    return bool(user and user.get("is_ui_student"))
+
+
+def _ensure_seat_owner() -> str:
+    owner = session.get(SEAT_OWNER_KEY)
+    if not owner:
+        owner = secrets.token_hex(16)
+        session[SEAT_OWNER_KEY] = owner
+    return str(owner)
+
+
+def compute_totals(
+    items: list[CartItem],
+    addons: list[dict] | None = None,
+    *,
+    is_ui_student: bool = False,
+) -> dict:
+    """Subtotal + biaya + diskon SSO UI (dihitung penuh di server pada harga dasar tiket)."""
     subtotal = sum(item.price for item in items)
     concert = sum(item.price for item in items if _is_concert(item))
     cinema_count = sum(1 for item in items if not _is_concert(item))
@@ -100,13 +120,15 @@ def compute_totals(items: list[CartItem], addons: list[dict] | None = None) -> d
     convenience = round(concert * CONCERT_FEE_RATE)
     admin = cinema_count * CINEMA_ADMIN_FEE
     addon_subtotal = sum(int(a.get("line_total", 0)) for a in (addons or []))
+    sso_discount = round(subtotal * SSO_STUDENT_DISCOUNT_RATE) if (is_ui_student and subtotal > 0) else 0
     return {
         "subtotal": subtotal,
         "tax": tax,
         "convenience": convenience,
         "admin": admin,
         "addon_subtotal": addon_subtotal,
-        "total": subtotal + tax + convenience + admin + addon_subtotal,
+        "sso_discount": sso_discount,
+        "total": max(0, subtotal - sso_discount + tax + convenience + admin + addon_subtotal),
     }
 
 
@@ -119,6 +141,7 @@ def compute_merch_totals(merch_items: list[dict], shipping_fee: int) -> dict:
         "convenience": 0,
         "admin": 0,
         "addon_subtotal": 0,
+        "sso_discount": 0,
         "shipping_fee": ship,
         "total": subtotal + ship,
     }
@@ -191,7 +214,7 @@ def _render_cart():
     return render_template(
         "checkout/cart.html",
         items=items,
-        totals=compute_totals(items, addons),
+        totals=compute_totals(items, addons, is_ui_student=_is_ui_student()),
         selected_addons=addons,
         addon_subtotal=AddonCart().subtotal,
         lock_remaining_seconds=_lock_remaining_seconds(items) if items else 0,
@@ -446,7 +469,7 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
     is_standing_only = bool(items) and all(
         i.seat_id.startswith("festival:") or i.seat_id.startswith("my_universe:")
@@ -511,7 +534,7 @@ def api_addons():
         addons=addons,
         addon_count=addon_cart.count,
         addon_subtotal=addon_cart.subtotal,
-        totals=compute_totals(items, addons),
+        totals=compute_totals(items, addons, is_ui_student=_is_ui_student()),
     )
 
 
@@ -523,11 +546,12 @@ def api_addresses_add():
     if len(street) < 5 or len(city) < 3:
         return jsonify(ok=False, error="Alamat lengkap dan kota wajib diisi."), 400
     book = AddressBook()
+    user = current_user() or {}
     entry = book.add(
         tag=str(data.get("tag", "Rumah")),
         label=str(data.get("label", "")),
-        recipient=str(data.get("recipient", "Evans Kano")),
-        phone=str(data.get("phone", "+62 812 3456 7890")),
+        recipient=str(data.get("recipient") or user.get("name") or "Penerima"),
+        phone=str(data.get("phone") or ""),
         street=street,
         city=city,
         make_default=bool(data.get("make_default", True)),
@@ -602,11 +626,19 @@ def create_pending():
     existing = _active_pending_order(items)
     code = existing["code"] if existing else f"TP-{secrets.token_hex(4).upper()}"
     now_ts = time.time()
-    expires_ts = float(existing["expires_ts"]) if existing else now_ts + 900.0
+    expires_ts = float(existing["expires_ts"]) if existing else now_ts + PENDING_PAYMENT_SECONDS
+    if checkout_mode != "merch" and items:
+        locks = current_app.config.get("SEAT_LOCKS")
+        if locks is not None:
+            owner = _ensure_seat_owner()
+            lock_ttl = max(60.0, expires_ts - now_ts)
+            for item in items:
+                if not locks.acquire(_lock_key_for_item(item), owner, ttl_seconds=lock_ttl):
+                    return jsonify(ok=False, error=f"Kursi {item.seat_label} sedang dipilih pembeli lain."), 409
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
     order = {
         "code": code,
@@ -717,7 +749,7 @@ def cancel_order():
             "buyer": {"name": (current_user() or {}).get("name", ""), "email": (current_user() or {}).get("email", "")},
             "method": "Belum selesai",
             "items": [item.to_dict() for item in items],
-            "totals": compute_totals(items),
+            "totals": compute_totals(items, is_ui_student=_is_ui_student()),
         })
     session.pop(PENDING_CODE_KEY, None)
     if request.is_json:
@@ -754,7 +786,7 @@ def pay():
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
     order = {
         "code": order_code,
@@ -776,6 +808,17 @@ def pay():
     }
     owner_key = active_order_owner()
     if checkout_mode != "merch" and items:
+        locks = current_app.config.get("SEAT_LOCKS")
+        seat_owner = session.get(SEAT_OWNER_KEY)
+        if locks is not None:
+            for item in items:
+                holder = locks.holder(_lock_key_for_item(item))
+                if holder is not None and holder != seat_owner:
+                    return _render_checkout(
+                        values,
+                        {"method": f"Kursi {item.seat_label} sedang dipilih pembeli lain."},
+                        status=409,
+                    )
         sold_entries = [(_screening_key_for_item(item), item.venue_id, item.seat_id) for item in items]
         try:
             _sold_seats().mark_sold_many(sold_entries, order_code, owner_key, paid_at)
@@ -869,12 +912,13 @@ def resume_order(code: str):
         owner = secrets.token_hex(16)
         session[SEAT_OWNER_KEY] = owner
     sold_store = _sold_seats()
+    remaining_ttl = max(60.0, float(order.get("expires_ts", time.time() + PENDING_PAYMENT_SECONDS)) - time.time())
     for raw in order.get("items", []):
         item = CartItem.from_dict(raw)
         if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
             continue
         if locks:
-            locks.acquire(_lock_key_for_item(item), owner)
+            locks.acquire(_lock_key_for_item(item), owner, ttl_seconds=remaining_ttl)
         cart.add(item)
     session[PENDING_CODE_KEY] = order["code"]
     return redirect(url_for("checkout.index"))

@@ -245,7 +245,8 @@
         <button type="button" class="btn btn--primary btn--sm" id="open-address-sheet-btn">+ Tambah Alamat Baru</button>
       </div>
       <div class="address-book-grid" id="address-book-grid">
-        {% for addr in addresses | default([]) %}
+        {% if addresses %}
+        {% for addr in addresses %}
         <article class="address-card{% if addr.is_default %} is-default{% endif %}">
           <div class="address-card__head">
             <strong>{{ addr.label }}</strong>
@@ -253,13 +254,16 @@
             <span class="chip chip--info">Alamat Utama</span>
             {% endif %}
           </div>
-          <p class="address-card__recipient">{{ addr.recipient }} &middot; {{ addr.phone }}</p>
+          <p class="address-card__recipient">{{ addr.recipient }}{% if addr.phone %} &middot; {{ addr.phone }}{% endif %}</p>
           <p class="address-card__street">{{ addr.street }}, {{ addr.city }}</p>
           {% if not addr.is_default %}
           <button type="button" class="btn btn--secondary btn--sm" data-set-default-addr="{{ addr.id }}">Jadikan Utama</button>
           {% endif %}
         </article>
         {% endfor %}
+        {% else %}
+        <p class="text-muted">Belum ada alamat pengiriman tersimpan. Klik <strong>+ Tambah Alamat Baru</strong> untuk menambahkan.</p>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -338,11 +342,11 @@
       </div>
       <div class="auth-field">
         <label for="addr-recipient">Nama Penerima</label>
-        <input id="addr-recipient" name="recipient" class="input" type="text" value="{{ user.name if user else 'Evans Kano' }}" required>
+        <input id="addr-recipient" name="recipient" class="input" type="text" value="{{ user.name if user else '' }}" placeholder="Nama lengkap penerima" required>
       </div>
       <div class="auth-field">
         <label for="addr-phone">Nomor WhatsApp Penerima</label>
-        <input id="addr-phone" name="phone" class="input" type="tel" value="+62 812 3456 7890" required>
+        <input id="addr-phone" name="phone" class="input" type="tel" placeholder="+62 812 3456 7890" required>
       </div>
       <div class="auth-field">
         <label for="addr-street">Alamat Lengkap &amp; Patokan</label>
@@ -471,6 +475,7 @@
     {% endwith %}
 
     <form action="{{ url_for('auth.change_password') }}" method="POST" class="auth-form" style="display: flex; flex-direction: column; gap: 14px; font-family: inherit;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       
       <!-- Input 1: Kata Sandi Saat Ini -->
       <div class="auth-field">
@@ -488,7 +493,7 @@
       <div class="auth-field">
         <label for="new_password" style="font-family: inherit;">Kata Sandi Baru</label>
         <div style="position: relative; width: 100%;">
-          <input id="new_password" name="new_password" class="input" type="password" placeholder="Minimal 6 karakter" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <input id="new_password" name="new_password" class="input" type="password" placeholder="Minimal 8 karakter" required minlength="8" style="padding-right: 44px; width: 100%; font-family: inherit;">
           <button type="button" class="toggle-pwd-btn" data-target="new_password" aria-label="Tampilkan kata sandi">
             <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -500,7 +505,7 @@
       <div class="auth-field">
         <label for="confirm_password" style="font-family: inherit;">Konfirmasi Kata Sandi Baru</label>
         <div style="position: relative; width: 100%;">
-          <input id="confirm_password" name="confirm_password" class="input" type="password" placeholder="Ulangi kata sandi baru" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <input id="confirm_password" name="confirm_password" class="input" type="password" placeholder="Ulangi kata sandi baru" required minlength="8" style="padding-right: 44px; width: 100%; font-family: inherit;">
           <button type="button" class="toggle-pwd-btn" data-target="confirm_password" aria-label="Tampilkan kata sandi">
             <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>

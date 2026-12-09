@@ -187,8 +187,12 @@
         </ul>
         <div class="shipping-address-box">
           <span class="eyebrow">DIKIRIM KE</span>
+          {% if active_address %}
           <strong>{{ active_address.label }}</strong>
-          <p>{{ active_address.recipient }} ({{ active_address.phone }}) &middot; {{ active_address.street }}, {{ active_address.city }}</p>
+          <p>{{ active_address.recipient }}{% if active_address.phone %} ({{ active_address.phone }}){% endif %} &middot; {{ active_address.street }}, {{ active_address.city }}</p>
+          {% else %}
+          <p>Belum ada alamat pengiriman. <a href="{{ url_for('checkout.profile', tab='addresses') }}">Tambahkan alamat di Buku Alamat</a>.</p>
+          {% endif %}
         </div>
       </section>
       {{ attendee_section(seat_count, attendee_vals, ns_same.same, values, errors, items, checkout_mode, is_standing_only) }}
@@ -218,6 +222,7 @@
         <div class="checkout__section-head">
           <h2 id="tickets-title">Tiket pilihanmu <span class="num">({{ items | length }})</span></h2>
           <form id="clear-cart-form" method="post" action="{{ url_for('checkout.clear') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn btn--ghost" type="submit">
               <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
               Kosongkan
@@ -241,6 +246,7 @@
             <div class="ticket-row__side">
               <strong class="num">{{ item.price | rupiah }}</strong>
               <form method="post" action="{{ url_for('checkout.remove', index=loop.index0) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn--danger" type="submit" aria-label="Hapus {{ item.seat_label }}">
                   <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
                   Hapus
@@ -324,7 +330,7 @@
         </div>
       </section>
 
-      <section class="checkout__section sso-promo-card" id="sso-promo-box" aria-labelledby="sso-promo-title">
+      <section class="checkout__section sso-promo-card{% if current_user and current_user.is_ui_student %} is-verified{% endif %}" id="sso-promo-box" aria-labelledby="sso-promo-title">
         <div class="sso-promo-card__body">
           <img
             class="sso-promo-card__crest"
@@ -336,11 +342,15 @@
           <div>
             <h2 class="sso-promo-card__title" id="sso-promo-title">Diskon Mahasiswa UI 15%</h2>
             <p class="sso-promo-card__status" id="sso-promo-status">
+              {% if current_user and current_user.is_ui_student %}
+              Aktif &middot; Potongan mahasiswa UI 15% otomatis diterapkan.
+              {% else %}
               Masuk dengan akun SSO UI untuk menikmati potongan 15% harga dasar tiket.
+              {% endif %}
             </p>
           </div>
         </div>
-        <a class="btn btn--secondary" id="sso-verify-trigger" href="{{ sso_ui_login_url }}" rel="noopener">
+        <a class="btn btn--secondary" id="sso-verify-trigger" href="{{ sso_ui_login_url }}" rel="noopener" {% if current_user and current_user.is_ui_student %}hidden{% endif %}>
           Verifikasi SSO UI
         </a>
       </section>
@@ -405,6 +415,7 @@
       <h2 id="summary-title">Ringkasan Transaksi</h2>
 
       <form class="buyer-form" id="pay-form" method="post" action="{{ url_for('checkout.pay') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="mode" value="{{ checkout_mode }}">
         <p class="form-alert" id="checkout-form-alert" role="alert" {% if not errors %}hidden{% endif %}>
           <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
@@ -428,9 +439,9 @@
               <dt class="fee-label">Add-on ({{ 'Booth Merchandise GBK' if is_concert_checkout else 'Konter F&B XXI' }})</dt>
               <dd class="num" id="summary-addon-amount">{{ totals.addon_subtotal | rupiah }}</dd>
             </div>
-            <div id="sso-discount-row" class="summary-row totals__discount" hidden>
+            <div id="sso-discount-row" class="summary-row totals__discount" {% if not totals.sso_discount %}hidden{% endif %}>
               <dt class="fee-label">Diskon Mahasiswa UI (15%)</dt>
-              <dd class="num" id="sso-discount-amount">- Rp 0</dd>
+              <dd class="num" id="sso-discount-amount">- {{ (totals.sso_discount | default(0)) | rupiah }}</dd>
             </div>
             {% endif %}
             <div class="summary-row totals__grand">
@@ -439,6 +450,7 @@
                 class="num"
                 id="checkout-grand-total"
                 data-subtotal="{{ totals.subtotal }}"
+                data-discount="{{ totals.sso_discount | default(0) }}"
                 data-total="{{ totals.total }}"
                 data-addon-total="{{ totals.addon_subtotal | default(0) }}"
                 data-sso-rate="{{ discount_rate }}"

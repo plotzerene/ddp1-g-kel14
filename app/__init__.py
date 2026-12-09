@@ -15,6 +15,7 @@ from flask import Flask, jsonify, render_template, request, url_for
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
 from .db import SoldSeatStore, init_db, resolve_db_path
+from .security import DEV_SECRET_KEY, init_security
 from .shared_state import (
     Cart,
     MerchCart,
@@ -29,8 +30,9 @@ def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY", "dev-ddp1-ganti-sebelum-deploy"),
+        SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY", DEV_SECRET_KEY),
         MAX_CONTENT_LENGTH=1 * 1024 * 1024,
+        SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
     app.json.sort_keys = False
@@ -41,6 +43,7 @@ def create_app(config: dict | None = None) -> Flask:
     db_path = resolve_db_path(app)
     app.config["DATABASE_PATH"] = db_path
     init_db(db_path)
+    init_security(app, config)
 
     from .blueprints.visualizer.engine.seat_lock import SeatLockStore
 

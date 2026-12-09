@@ -62,14 +62,17 @@ class SeatLockStore:
         with self._guard:
             return self._purge_locked()
 
-    def acquire(self, seat_key: str, owner: str) -> bool:
+    def acquire(self, seat_key: str, owner: str, ttl_seconds: float | None = None) -> bool:
         """Kunci kursi untuk pemilik ini, atau perpanjang kunci milik sendiri.
 
         Mengembalikan False jika kursi sedang dikunci pembeli lain.
         """
+        effective_ttl = self.ttl_seconds if ttl_seconds is None else float(ttl_seconds)
+        if effective_ttl <= 0:
+            raise ValueError("ttl_seconds harus lebih dari 0.")
         if self.db_path:
             now = self._clock()
-            until = now + self.ttl_seconds
+            until = now + effective_ttl
             with transaction(self.db_path) as conn:
                 conn.execute("DELETE FROM seat_locks WHERE expires_at <= ?", (now,))
                 row = conn.execute(
@@ -94,7 +97,7 @@ class SeatLockStore:
             holder = self._locks.get(seat_key)
             if holder is not None and holder[0] != owner:
                 return False
-            self._locks[seat_key] = (owner, self._clock() + self.ttl_seconds)
+            self._locks[seat_key] = (owner, self._clock() + effective_ttl)
             return True
 
     def release(self, seat_key: str, owner: str) -> bool:

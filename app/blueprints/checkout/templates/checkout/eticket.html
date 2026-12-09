@@ -188,6 +188,7 @@
           {% if order.totals.convenience %}<div><dt>Biaya layanan 5%</dt><dd class="num">{{ order.totals.convenience | rupiah }}</dd></div>{% endif %}
           {% if order.totals.admin %}<div><dt>Biaya admin bioskop</dt><dd class="num">{{ order.totals.admin | rupiah }}</dd></div>{% endif %}
           {% if order.totals.addon_subtotal %}<div><dt>Add-on venue</dt><dd class="num">{{ order.totals.addon_subtotal | rupiah }}</dd></div>{% endif %}
+          {% if order.totals.sso_discount %}<div class="totals__discount"><dt>Diskon Mahasiswa UI (15%)</dt><dd class="num">- {{ order.totals.sso_discount | rupiah }}</dd></div>{% endif %}
           {% if order.totals.shipping_fee %}<div><dt>Ongkos kirim</dt><dd class="num">{{ order.totals.shipping_fee | rupiah }}</dd></div>{% endif %}
           <div class="totals__grand"><dt>Total dibayar</dt><dd class="num">{{ order.totals.total | rupiah }}</dd></div>
         </dl>

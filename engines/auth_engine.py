@@ -241,3 +241,32 @@ class AuthManager:
             conn.commit()
 
         return True
+
+    def change_password(self, user_id: int, old_password: str, new_password: str) -> None:
+        """Ubah kata sandi akun lokal (minimal 8 karakter; ditolak untuk akun SSO UI)."""
+        if len(new_password) < 8:
+            raise AuthError("Kata sandi baru minimal 8 karakter.")
+
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise AuthError("Akun tidak ditemukan.")
+
+            row_keys = set(row.keys())
+            email = str(row["email"] or "") if "email" in row_keys else ""
+            is_ui = bool(row["is_ui_student"]) if "is_ui_student" in row_keys else False
+            if is_ui or self.verify_sso_email(email):
+                raise AuthError("Akun SSO UI tidak memakai kata sandi lokal.")
+
+            pwd_col = "password_hash" if ("password_hash" in row_keys and row["password_hash"]) else (
+                "password" if "password" in row_keys else "password_hash"
+            )
+            stored_hash = row[pwd_col] if pwd_col in row_keys else None
+            if not stored_hash or not check_password_hash(str(stored_hash), old_password):
+                raise AuthError("Kata sandi lama tidak sesuai.")
+
+            new_hash = generate_password_hash(new_password)
+            cursor.execute(f"UPDATE users SET {pwd_col} = ? WHERE id = ?", (new_hash, user_id))
+            conn.commit()

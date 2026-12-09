@@ -765,28 +765,7 @@ OFFICIAL_MERCH_CATALOG: tuple[dict[str, Any], ...] = (
 
 OFFICIAL_MERCH_MAP: dict[str, dict[str, Any]] = {m["item_id"]: m for m in OFFICIAL_MERCH_CATALOG}
 
-DEFAULT_ADDRESSES: tuple[dict[str, Any], ...] = (
-    {
-        "id": "addr-depok",
-        "tag": "Kos",
-        "label": "Kosan Kukusan Depok (Utama)",
-        "recipient": "Evans Kano",
-        "phone": "+62 812 3456 7890",
-        "street": "Jalan Raya Kukusan No. 29, Beji, Depok",
-        "city": "Kota Depok, Jawa Barat - 16424",
-        "coords": "-6.3689, 106.8317",
-    },
-    {
-        "id": "addr-palopo",
-        "tag": "Rumah",
-        "label": "Rumah Palopo",
-        "recipient": "Evans Kano",
-        "phone": "+62 812 3456 7890",
-        "street": "Jl. Sultan Hasanuddin No. 12, Palopo",
-        "city": "Kota Palopo, Sulawesi Selatan - 91921",
-        "coords": "-2.9945, 120.1947",
-    },
-)
+DEFAULT_ADDRESSES: tuple[dict[str, Any], ...] = ()
 
 
 class AddonCart:
@@ -1065,8 +1044,8 @@ class AddressBook:
             combined = [dict(a, is_default=False) for a in DEFAULT_ADDRESSES] + custom_list
             session_default = str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or "")
             has_db_default = any(a["is_default"] for a in custom_list)
-            if not has_db_default:
-                target_id = session_default if any(a["id"] == session_default for a in combined) else DEFAULT_ADDRESSES[0]["id"]
+            if not has_db_default and combined:
+                target_id = session_default if any(a["id"] == session_default for a in combined) else combined[0]["id"]
                 for addr in combined:
                     addr["is_default"] = addr["id"] == target_id
             return combined
@@ -1074,16 +1053,20 @@ class AddressBook:
         custom = self._store.get(ADDRESS_SESSION_KEY, [])
         custom_list = [dict(a) for a in custom if isinstance(a, dict)] if isinstance(custom, list) else []
         combined = [dict(a) for a in DEFAULT_ADDRESSES] + custom_list
-        default_id = str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or DEFAULT_ADDRESSES[0]["id"])
+        if not combined:
+            return []
+        default_id = str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or combined[0]["id"])
         has_match = any(a["id"] == default_id for a in combined)
-        if not has_match and combined:
+        if not has_match:
             default_id = combined[0]["id"]
         for addr in combined:
             addr["is_default"] = addr["id"] == default_id
         return combined
 
-    def active(self) -> dict[str, Any]:
+    def active(self) -> dict[str, Any] | None:
         all_addrs = self.list()
+        if not all_addrs:
+            return None
         return next((a for a in all_addrs if a.get("is_default")), all_addrs[0])
 
     def set_default(self, addr_id: str) -> bool:

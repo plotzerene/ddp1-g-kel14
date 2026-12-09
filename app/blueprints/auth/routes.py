@@ -9,12 +9,13 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
 
 from engines import cas_sso
 from engines.auth_engine import AuthError, AuthManager, EmailTakenError
 
 from ...db import resolve_db_path
+from ...mailer import send_password_reset_email
+from ...security import CSRF_SESSION_KEY
 from ...shared_state import AUTH_SESSION_KEY, ORDER_OWNER_KEY, migrate_guest_state, set_current_user
 
 auth_bp = Blueprint("auth", __name__)
@@ -48,6 +49,26 @@ def get_auth_manager() -> AuthManager:
     return AuthManager(paths[0])
 
 
+def _clear_auth_session() -> None:
+    set_current_user(None)
+    for key in (
+        AUTH_SESSION_KEY,
+        "user_id",
+        "user_email",
+        "email",
+        "user_name",
+        "name",
+        "full_name",
+        "npm",
+        "is_ui_student",
+        "sso_authenticated",
+        "user",
+        SSO_NEXT_KEY,
+        SSO_LOGIN_TS_KEY,
+    ):
+        session.pop(key, None)
+
+
 def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool = False, npm: str | None = None):
     display_name = name
     if is_ui_student and npm and f"({npm})" not in name:
@@ -69,6 +90,9 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
             migrate_guest_state(str(sess_owner_token), email, resolve_db_path(current_app))
         except Exception:
             pass
+
+    # Rotasi token CSRF saat status autentikasi berubah (mitigasi session fixation).
+    session.pop(CSRF_SESSION_KEY, None)
 
     set_current_user(user_dict)
     session[AUTH_SESSION_KEY] = user_dict
@@ -237,20 +261,36 @@ def sso_callback():
 @auth_bp.route("/forgot-password", methods=["POST"])
 def forgot_password():
     data = request.get_json(silent=True) or request.form or request.values or {}
-    email = str(data.get("email") or "").strip()
-    am = get_auth_manager()
+    email = str(data.get("email") or "").strip().lower()
+    if not email or not EMAIL_RE.match(email):
+        return jsonify({"status": "error", "message": "Format email belum benar."}), 400
 
+    am = get_auth_manager()
+    if am.verify_sso_email(email):
+        return jsonify({
+            "status": "error",
+            "message": "Akun @ui.ac.id tidak memakai kata sandi lokal. Silakan masuk lewat SSO UI.",
+        }), 400
+
+    # Jangan pernah bocorkan reset_token di respons HTTP atau membuka enumerasi email.
     try:
         token = am.generate_reset_token(email)
-        return jsonify({
-            "status": "success",
-            "message": "Token reset kata sandi telah dibuat.",
-            "reset_token": token,
-        }), 200
-    except AuthError as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
+    except AuthError:
+        token = None
+    except sqlite3.Error:
+        current_app.logger.exception("Forgot password gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
+
+    if token:
+        try:
+            send_password_reset_email(email, token)
+        except Exception:
+            current_app.logger.exception("Gagal mengirim email reset kata sandi")
+
+    return jsonify({
+        "status": "success",
+        "message": "Jika email terdaftar, instruksi reset kata sandi telah dikirim ke email kamu.",
+    }), 200
 
 
 @auth_bp.route("/reset-password", methods=["POST"])
@@ -265,29 +305,15 @@ def reset_password():
         return jsonify({"status": "success", "message": "Kata sandi berhasil diperbarui."}), 200
     except AuthError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
+    except sqlite3.Error:
+        current_app.logger.exception("Reset password gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
 
 @auth_bp.route("/logout", methods=["GET", "POST"])
 def logout():
     was_sso = bool(session.get("sso_authenticated"))
-    set_current_user(None)
-    for key in (
-        AUTH_SESSION_KEY,
-        "user_id",
-        "user_email",
-        "email",
-        "user_name",
-        "name",
-        "full_name",
-        "is_ui_student",
-        "sso_authenticated",
-        "user",
-        SSO_NEXT_KEY,
-        SSO_LOGIN_TS_KEY,
-    ):
-        session.pop(key, None)
+    _clear_auth_session()
 
     if request.is_json or request.headers.get("Accept") == "application/json":
         return jsonify({"status": "success", "message": "Logout berhasil."}), 200
@@ -317,44 +343,20 @@ def change_password():
         flash("Konfirmasi kata sandi baru tidak cocok.", "error")
         return redirect(target_url)
 
-    if len(new_password) < 6:
-        flash("Kata sandi baru minimal 6 karakter.", "error")
+    if len(new_password) < 8:
+        flash("Kata sandi baru minimal 8 karakter.", "error")
         return redirect(target_url)
 
-    paths = _get_db_paths()
-    updated = False
-
-    for path in paths:
-        try:
-            conn = sqlite3.connect(path)
-            cursor = conn.cursor()
-
-            cursor.execute("PRAGMA table_info(users)")
-            cols = [c[1] for c in cursor.fetchall()]
-            pwd_col = "password_hash" if "password_hash" in cols else ("password" if "password" in cols else "password_hash")
-
-            cursor.execute(f"SELECT {pwd_col} FROM users WHERE id = ?", (user_id,))
-            row = cursor.fetchone()
-
-            if row and row[0]:
-                current_hash = row[0]
-                if not check_password_hash(current_hash, old_password):
-                    conn.close()
-                    flash("Kata sandi lama tidak sesuai.", "error")
-                    return redirect(target_url)
-
-                new_hash = generate_password_hash(new_password)
-                cursor.execute(f"UPDATE users SET {pwd_col} = ? WHERE id = ?", (new_hash, user_id))
-                conn.commit()
-                updated = True
-
-            conn.close()
-        except Exception:
-            pass
-
-    if updated:
-        flash("Kata sandi berhasil diperbarui! Mengalihkan ke halaman login...", "success")
-        return redirect(url_for("checkout.profile", tab="account"))
-    else:
+    try:
+        get_auth_manager().change_password(int(user_id), old_password, new_password)
+    except AuthError as exc:
+        flash(str(exc), "error")
+        return redirect(target_url)
+    except sqlite3.Error:
+        current_app.logger.exception("Ubah kata sandi gagal: kesalahan database")
         flash("Gagal memperbarui kata sandi di database.", "error")
         return redirect(target_url)
+
+    _clear_auth_session()
+    flash("Kata sandi berhasil diperbarui! Silakan masuk kembali dengan kata sandi baru.", "success")
+    return redirect(url_for("checkout.profile", tab="account"))

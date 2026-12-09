@@ -9,6 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="{{ theme_color | default('#0F0F23') }}">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}Tiket{% endblock %} · titiket.com</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23006875'/%3E%3Cpath d='M5 16s4-7.5 11-7.5S27 16 27 16s-4 7.5-11 7.5S5 16 5 16z' fill='none' stroke='%23F8FAFC' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='16' r='3.2' fill='%23FACC15'/%3E%3C/svg%3E">
   <script>
@@ -38,6 +39,7 @@
   {# Liquid Glass dimuat terakhir: kelas utilitasnya menang atas gaya komponen halaman. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/liquid_glass.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/assistant.css') }}">
+  <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
 </head>
 {% set current_step = step | default("") %}
 {% set focused = focused_header | default(current_step in ("visualizer", "checkout")) %}
@@ -230,6 +232,7 @@
           <div class="auth-divider"><span>atau masuk dengan</span></div>
 
           <form class="auth-form" action="/auth/login" method="post" data-auth-form="login" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-login-email">Email</label>
               <div class="auth-input-wrap">
@@ -280,6 +283,7 @@
           <div class="auth-divider"><span>atau isi data akun baru</span></div>
 
           <form class="auth-form" action="/auth/register" method="post" data-auth-form="register" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-reg-name">Nama Lengkap</label>
               <div class="auth-input-wrap">
@@ -328,6 +332,7 @@
             <p>Masukkan email terdaftar untuk menerima tautan reset sandi.</p>
           </div>
           <form class="auth-form" action="/auth/forgot-password" method="post" data-auth-form="forgot" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-forgot-email">Email Terdaftar</label>
               <div class="auth-input-wrap">
@@ -350,11 +355,19 @@
             </div>
           </div>
           <form class="auth-form" action="/auth/reset-password" method="post" data-auth-form="reset" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="auth-field">
+              <label for="auth-reset-token">Token Reset</label>
+              <div class="auth-input-wrap">
+                <svg class="icon auth-input-icon" aria-hidden="true"><use href="#i-shield"/></svg>
+                <input class="auth-input" id="auth-reset-token" name="token" type="text" placeholder="Tempel token reset dari email" autocomplete="off" required>
+              </div>
+            </div>
             <div class="auth-field">
               <label for="auth-reset-pass">Kata Sandi Baru</label>
               <div class="auth-input-wrap">
                 <svg class="icon auth-input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
-                <input class="auth-input" id="auth-reset-pass" name="new_password" type="password" placeholder="Buat kata sandi baru" required>
+                <input class="auth-input" id="auth-reset-pass" name="new_password" type="password" placeholder="Minimal 8 karakter" minlength="8" required>
               </div>
             </div>
             <button type="submit" class="auth-btn-primary">Simpan Kata Sandi Baru</button>

@@ -99,17 +99,11 @@
 
   function applySsoState() {
     if (!grandTotalEl) return;
-    var baseSubtotal = Number(grandTotalEl.dataset.subtotal || 0);
-    var baseTotal = Number(grandTotalEl.dataset.total || 0);
-    var rate = Number(grandTotalEl.dataset.ssoRate || 0.15);
-    var verified = false;
-    try {
-      verified = window.localStorage.getItem('titiket-sso-ui') === 'verified'
-        || (document.body && document.body.dataset.userUi === '1');
-    } catch (_) {}
-
-    var discount = verified ? Math.round(baseSubtotal * rate) : 0;
-    currentFinalTotal = Math.max(0, baseTotal - discount);
+    // Percayai hanya status terverifikasi dan nominal hasil perhitungan server (bukan localStorage).
+    var verified = Boolean(document.body && document.body.dataset.userUi === '1');
+    var serverDiscount = Math.max(0, Number(grandTotalEl.dataset.discount || 0));
+    var serverTotal = Math.max(0, Number(grandTotalEl.dataset.total || 0));
+    currentFinalTotal = serverTotal;
 
     if (ssoBox) ssoBox.classList.toggle('is-verified', verified);
     if (ssoStatus) {
@@ -118,8 +112,8 @@
         : 'Masuk dengan akun SSO UI untuk menikmati potongan 15% harga dasar tiket.';
     }
     if (ssoActionBtn) ssoActionBtn.hidden = verified;
-    if (discountRow) discountRow.hidden = !verified;
-    if (discountAmountEl) discountAmountEl.textContent = '- ' + formatRupiah(discount);
+    if (discountRow) discountRow.hidden = !(verified && serverDiscount > 0);
+    if (discountAmountEl) discountAmountEl.textContent = '- ' + formatRupiah(serverDiscount);
     grandTotalEl.textContent = formatRupiah(currentFinalTotal);
     var amountEl = document.getElementById('pay-btn-amount');
     if (amountEl) amountEl.textContent = formatRupiah(currentFinalTotal);
@@ -210,6 +204,7 @@
 
     if (totals && grandTotalEl) {
       grandTotalEl.dataset.subtotal = String(totals.subtotal);
+      grandTotalEl.dataset.discount = String(totals.sso_discount || 0);
       grandTotalEl.dataset.total = String(totals.total);
       grandTotalEl.dataset.addonTotal = String(totals.addon_subtotal || 0);
       applySsoState();

@@ -1,0 +1,288 @@
+"""Tes Priority 1: diskon SSO server-side, forgot-password tanpa kebocoran token, CSRF, rate limit, & TTL."""
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from app import create_app
+from app.blueprints.checkout.routes import PENDING_PAYMENT_SECONDS
+from app.blueprints.visualizer.engine.seat_lock import LOCK_SECONDS, SeatLockStore
+from app.blueprints.visualizer.models import get_venue
+from auth_helpers import login_as, login_via_sso
+
+
+class FakeClock:
+    def __init__(self, start: float = 1_700_000_000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class ServerSidePricingAndTtlTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self._tmp.name, "pricing_test.db")
+        self.app = create_app({
+            "TESTING": True,
+            "DATABASE_PATH": self.db_path,
+            "SECRET_KEY": "test-secret-key-for-pricing-tests",
+        })
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_sso_discount_is_computed_server_side_on_ticket_subtotal_only(self):
+        # 1. Pengguna SSO UI membeli 1 tiket bioskop (Rp 50.000) + 1 combo popcorn (Rp 45.000).
+        sso_client = self.app.test_client()
+        login_via_sso(sso_client, "mhs.diskon")
+        seat = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+        self.assertEqual(
+            sso_client.post("/visualizer/api/cart", json={
+                "venue_id": "xxi-regular",
+                "seat_id": seat.seat_id,
+                "film": "sore",
+            }).status_code,
+            201,
+        )
+        addon_resp = sso_client.post("/checkout/api/addons", json={"item_id": "combo-popcorn", "qty": 1})
+        self.assertEqual(addon_resp.status_code, 200)
+        totals = addon_resp.get_json()["totals"]
+        # 15% dari Rp 50.000 = Rp 7.500 (tidak memotong admin Rp 3.000 maupun add-on Rp 45.000).
+        self.assertEqual(totals["subtotal"], 50_000)
+        self.assertEqual(totals["admin"], 3_000)
+        self.assertEqual(totals["addon_subtotal"], 45_000)
+        self.assertEqual(totals["sso_discount"], 7_500)
+        self.assertEqual(totals["total"], 50_000 - 7_500 + 3_000 + 45_000)
+
+        checkout_html = sso_client.get("/checkout/").get_data(as_text=True)
+        self.assertIn("- Rp 7.500", checkout_html)
+        self.assertIn('data-discount="7500"', checkout_html)
+        self.assertIn('data-total="90500"', checkout_html)
+
+        pending = sso_client.post("/checkout/pending", json={
+            "mode": "ticket",
+            "name": "Mhs Diskon",
+            "email": "mhs.diskon@ui.ac.id",
+            "method": "qris",
+        })
+        self.assertEqual(pending.status_code, 200)
+        self.assertEqual(pending.get_json()["order"]["totals"]["sso_discount"], 7_500)
+        self.assertEqual(pending.get_json()["order"]["totals"]["total"], 90_500)
+
+        paid = sso_client.post("/checkout/pay", data={
+            "mode": "ticket",
+            "name": "Mhs Diskon",
+            "email": "mhs.diskon@ui.ac.id",
+            "method": "qris",
+        })
+        self.assertEqual(paid.status_code, 302)
+        ticket_html = sso_client.get("/checkout/ticket").get_data(as_text=True)
+        self.assertIn("- Rp 7.500", ticket_html)
+        self.assertIn("Rp 90.500", ticket_html)
+
+    def test_regular_user_never_receives_sso_discount(self):
+        reg_client = self.app.test_client()
+        login_as(reg_client, "biasa@gmail.com")
+        seat = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+        self.assertEqual(
+            reg_client.post("/visualizer/api/cart", json={
+                "venue_id": "xxi-regular",
+                "seat_id": seat.seat_id,
+                "film": "sore",
+            }).status_code,
+            201,
+        )
+        pending = reg_client.post("/checkout/pending", json={
+            "mode": "ticket",
+            "name": "User Biasa",
+            "email": "biasa@gmail.com",
+            "method": "qris",
+        })
+        self.assertEqual(pending.status_code, 200)
+        totals = pending.get_json()["order"]["totals"]
+        self.assertEqual(totals["sso_discount"], 0)
+        self.assertEqual(totals["total"], 53_000)
+
+    def test_pending_order_extends_seat_lock_to_match_15_minute_payment_window(self):
+        clock = FakeClock()
+        self.app.config["SEAT_LOCKS"] = SeatLockStore(ttl_seconds=LOCK_SECONDS, clock=clock, db_path=self.db_path)
+
+        buyer = self.app.test_client()
+        other = self.app.test_client()
+        login_as(buyer, "pembeli1@gmail.com")
+        seat = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+
+        self.assertEqual(
+            buyer.post("/visualizer/api/cart", json={"venue_id": "xxi-regular", "seat_id": seat.seat_id}).status_code,
+            201,
+        )
+        # Buat pesanan pending (15 menit) -> kunci kursi ikut diperpanjang ke 15 menit.
+        self.assertEqual(
+            buyer.post("/checkout/pending", json={
+                "mode": "ticket",
+                "name": "Pembeli Satu",
+                "email": "pembeli1@gmail.com",
+                "method": "qris",
+            }).status_code,
+            200,
+        )
+
+        # Lewat 11 menit (> 10 menit kunci awal, masih < 15 menit batas bayar): pembeli lain TETAP diblokir!
+        clock.advance(LOCK_SECONDS + 60)
+        blocked = other.post("/visualizer/api/cart", json={"venue_id": "xxi-regular", "seat_id": seat.seat_id})
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(blocked.get_json()["conflict_kind"], "collision")
+
+        # Setelah 15 menit penuh lewat, kunci akhirnya bebas.
+        clock.advance(PENDING_PAYMENT_SECONDS)
+        allowed = other.post("/visualizer/api/cart", json={"venue_id": "xxi-regular", "seat_id": seat.seat_id})
+        self.assertEqual(allowed.status_code, 201)
+
+    def test_new_user_starts_with_clean_empty_address_book(self):
+        client = self.app.test_client()
+        login_as(client, "baru@gmail.com")
+        html = client.get("/profile?tab=addresses").get_data(as_text=True)
+        self.assertNotIn("Evans Kano", html)
+        self.assertNotIn("Kosan Kukusan Depok (Utama)", html)
+        self.assertIn("Belum ada alamat pengiriman tersimpan", html)
+
+
+class SecurityHardeningTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self._tmp.name, "security_test.db")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _secure_app(self, **extra):
+        cfg = {
+            "TESTING": True,
+            "DATABASE_PATH": self.db_path,
+            "SECRET_KEY": "super-secret-key-at-least-32-chars-long!",
+            "CSRF_ENABLED": True,
+            "RATELIMIT_ENABLED": False,
+        }
+        cfg.update(extra)
+        return create_app(cfg)
+
+    def test_forgot_password_never_leaks_token_and_uses_mailer_outbox(self):
+        app = self._secure_app(CSRF_ENABLED=False)
+        client = app.test_client()
+        client.post("/auth/register", json={"email": "alice@gmail.com", "password": "password123", "full_name": "Alice"})
+
+        # 1. Email terdaftar -> token tidak muncul di respons HTTP, melainkan dikirim lewat mailer.
+        res_ok = client.post("/auth/forgot-password", json={"email": "alice@gmail.com"})
+        self.assertEqual(res_ok.status_code, 200)
+        body_ok = res_ok.get_json()
+        self.assertNotIn("reset_token", body_ok)
+        self.assertEqual(body_ok["status"], "success")
+
+        outbox = app.config.get("MAIL_OUTBOX", [])
+        self.assertEqual(len(outbox), 1)
+        self.assertEqual(outbox[0]["to"], "alice@gmail.com")
+        match = re.search(r"token reset \(berlaku 15 menit\):\s*(\S+)", outbox[0]["body"])
+        self.assertIsNotNone(match)
+        token = match.group(1)
+
+        # 2. Email tidak terdaftar -> respons 200 identik (tanpa enumerasi email) dan tidak kirim email.
+        res_missing = client.post("/auth/forgot-password", json={"email": "nobody@gmail.com"})
+        self.assertEqual(res_missing.status_code, 200)
+        self.assertEqual(res_missing.get_json(), body_ok)
+        self.assertEqual(len(app.config.get("MAIL_OUTBOX", [])), 1)
+
+        # 3. Token dari email benar-benar bisa dipakai untuk reset kata sandi.
+        reset = client.post("/auth/reset-password", json={"token": token, "new_password": "newpassword123"})
+        self.assertEqual(reset.status_code, 200)
+        login_new = client.post("/auth/login", json={"email": "alice@gmail.com", "password": "newpassword123"})
+        self.assertEqual(login_new.status_code, 200)
+
+        # 4. Akun @ui.ac.id ditolak cleanly.
+        res_ui = client.post("/auth/forgot-password", json={"email": "mhs@ui.ac.id"})
+        self.assertEqual(res_ui.status_code, 400)
+
+    def test_csrf_blocks_missing_or_invalid_token_and_accepts_valid_token(self):
+        app = self._secure_app(CSRF_ENABLED=True)
+        client = app.test_client()
+
+        # POST tanpa token CSRF -> 403
+        blocked_json = client.post("/auth/register", json={"email": "csrf@gmail.com", "password": "password123"})
+        self.assertEqual(blocked_json.status_code, 403)
+
+        # Ambil token CSRF dari meta tag di halaman GET
+        home_html = client.get("/home").get_data(as_text=True)
+        m = re.search(r'<meta name="csrf-token" content="([^"]+)"', home_html)
+        self.assertIsNotNone(m)
+        token = m.group(1)
+
+        # Token palsu -> 403
+        bad = client.post(
+            "/auth/register",
+            json={"email": "csrf@gmail.com", "password": "password123"},
+            headers={"X-CSRF-Token": "wrong-token"},
+        )
+        self.assertEqual(bad.status_code, 403)
+
+        # Token valid -> 200
+        ok = client.post(
+            "/auth/register",
+            json={"email": "csrf@gmail.com", "password": "password123"},
+            headers={"X-CSRF-Token": token},
+        )
+        self.assertEqual(ok.status_code, 200)
+
+    def test_rate_limiting_enforced_on_login_assistant_and_heatmap(self):
+        app = self._secure_app(CSRF_ENABLED=False, RATELIMIT_ENABLED=True)
+        client = app.test_client()
+
+        # 1. Login: 10 kali boleh, ke-11 kena 429 + Retry-After
+        for _ in range(10):
+            r = client.post("/auth/login", json={"email": "x@gmail.com", "password": "wrongpassword"})
+            self.assertEqual(r.status_code, 401)
+        limited = client.post("/auth/login", json={"email": "x@gmail.com", "password": "wrongpassword"})
+        self.assertEqual(limited.status_code, 429)
+        self.assertIn("Retry-After", limited.headers)
+
+        # 2. Assistant: 20 kali boleh, ke-21 kena 429
+        for _ in range(20):
+            r = client.post("/api/assistant/chat", json={"messages": [{"role": "user", "text": "halo"}]})
+            self.assertNotEqual(r.status_code, 429)
+        limited_ai = client.post("/api/assistant/chat", json={"messages": [{"role": "user", "text": "halo"}]})
+        self.assertEqual(limited_ai.status_code, 429)
+
+        # 3. Heatmap: 30 kali boleh, ke-31 kena 429
+        for _ in range(30):
+            r = client.get("/visualizer/api/venues/xxi-premiere/heatmap")
+            self.assertEqual(r.status_code, 200)
+        limited_hm = client.get("/visualizer/api/venues/xxi-premiere/heatmap")
+        self.assertEqual(limited_hm.status_code, 429)
+
+    def test_production_rejects_weak_secret_key_and_sets_security_headers(self):
+        with patch.dict(os.environ, {"TIKETPOV_ENV": "production", "TIKETPOV_SECRET_KEY": ""}):
+            with self.assertRaises(RuntimeError):
+                create_app({"DATABASE_PATH": self.db_path})
+
+        with patch.dict(os.environ, {"TIKETPOV_ENV": "production"}):
+            prod_app = create_app({
+                "DATABASE_PATH": self.db_path,
+                "SECRET_KEY": "a-very-strong-production-secret-key-123456",
+            })
+        self.assertTrue(prod_app.config["SESSION_COOKIE_HTTPONLY"])
+        self.assertTrue(prod_app.config["SESSION_COOKIE_SECURE"])
+        self.assertEqual(prod_app.config["SESSION_COOKIE_SAMESITE"], "Lax")
+
+        resp = prod_app.test_client().get("/home")
+        self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+        self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -72,13 +72,14 @@
 
   function setDatasetUser(user) {
     if (!document.body) return;
+    // Bersihkan cache status SSO lama di localStorage; status selalu mengikuti sesi server.
+    writeStorage("titiket-sso-ui", null);
     if (user) {
       document.body.dataset.authenticated = "1";
       document.body.dataset.userName = user.name || "";
       document.body.dataset.userEmail = user.email || "";
       document.body.dataset.userUi = user.is_ui_student ? "1" : "0";
       writeStorage("titiket-auth-user", user.name || "");
-      writeStorage("titiket-sso-ui", user.is_ui_student ? "verified" : null);
     } else {
       document.body.dataset.authenticated = "0";
       document.body.dataset.userName = "";
@@ -86,7 +87,6 @@
       document.body.dataset.userUi = "0";
       writeStorage("titiket-auth-user", null);
       writeStorage("titiket-auth-preview", null);
-      writeStorage("titiket-sso-ui", null);
     }
   }
 
@@ -493,7 +493,7 @@
       if (kind === "forgot") {
         var forgotRes = await postJson("/auth/forgot-password", { email: rawEmail });
         if (!forgotRes.ok) {
-          showFeedback((forgotRes.data && forgotRes.data.error) || "Gagal mengirim tautan reset.", true);
+          showFeedback((forgotRes.data && (forgotRes.data.message || forgotRes.data.error)) || "Gagal mengirim tautan reset.", true);
           return;
         }
         if (forgotTargetEl && emailInput) forgotTargetEl.textContent = rawEmail;
@@ -503,9 +503,16 @@
       }
 
       if (kind === "reset") {
-        var resetRes = await postJson("/auth/reset-password", { new_password: rawPass });
+        var tokenInput = form.querySelector('input[name="token"]');
+        var rawToken = tokenInput ? tokenInput.value.trim() : "";
+        if (!rawToken) {
+          showFeedback("Masukkan token reset dari email terlebih dahulu.", true);
+          if (tokenInput) tokenInput.focus();
+          return;
+        }
+        var resetRes = await postJson("/auth/reset-password", { token: rawToken, new_password: rawPass });
         if (!resetRes.ok) {
-          showFeedback((resetRes.data && resetRes.data.error) || "Gagal memperbarui kata sandi.", true);
+          showFeedback((resetRes.data && (resetRes.data.message || resetRes.data.error)) || "Gagal memperbarui kata sandi.", true);
           return;
         }
         showFeedback("Kata sandi berhasil diperbarui. Silakan masuk.");
@@ -524,7 +531,7 @@
           next: (pending && pending.nextUrl) || ""
         });
         if (!regRes.ok) {
-          showFeedback((regRes.data && regRes.data.error) || "Pendaftaran gagal.", true);
+          showFeedback((regRes.data && (regRes.data.message || regRes.data.error)) || "Pendaftaran gagal.", true);
           return;
         }
         showFeedback("Akun berhasil didaftarkan.");
@@ -538,7 +545,7 @@
         next: (pending && pending.nextUrl) || ""
       });
       if (!loginRes.ok) {
-        showFeedback((loginRes.data && loginRes.data.error) || "Email atau kata sandi belum valid.", true);
+        showFeedback((loginRes.data && (loginRes.data.message || loginRes.data.error)) || "Email atau kata sandi belum valid.", true);
         return;
       }
       showFeedback("Berhasil masuk.");
