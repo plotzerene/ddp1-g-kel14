@@ -178,8 +178,8 @@
         showAddressError('Alamat lengkap minimal 5 karakter.', streetInput);
         return;
       }
-      if (cityVal.length <= 5) {
-        showAddressError('Kota & kode pos harus lebih dari 5 karakter.', cityInput);
+      if (cityVal.length < 5) {
+        showAddressError('Kota & kode pos minimal 5 karakter.', cityInput);
         return;
       }
 

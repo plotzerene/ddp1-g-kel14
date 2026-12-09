@@ -351,7 +351,7 @@ class SecurityHardeningTests(unittest.TestCase):
         )
         self.assertEqual(stale.status_code, 403)
 
-        # 3. Short/null address or <= 5 char city fails with clear 400; valid address immediately succeeds.
+        # 3. Short/null address or < 5 char city fails with clear 400; 5+ char city succeeds.
         bad_addr = client.post(
             "/checkout/api/addresses",
             json={"street": None, "city": "UI"},
@@ -362,15 +362,15 @@ class SecurityHardeningTests(unittest.TestCase):
 
         short_city = client.post(
             "/checkout/api/addresses",
-            json={"tag": "Kos", "label": "Kosan UI", "street": "Jalan Raya Kukusan 29", "city": "Depok"},
+            json={"tag": "Kos", "label": "Kosan UI", "street": "Jalan Raya Kukusan 29", "city": "Kota"},
             headers={"X-CSRF-Token": reg_token},
         )
         self.assertEqual(short_city.status_code, 400)
-        self.assertIn("minimal 6 karakter", short_city.get_json()["error"])
+        self.assertIn("minimal 5 karakter", short_city.get_json()["error"])
 
         ok_addr = client.post(
             "/checkout/api/addresses",
-            json={"tag": "Kos", "label": "Kosan UI", "street": "Jalan Raya Kukusan 29", "city": "Depok 16424"},
+            json={"tag": "Kos", "label": "Kosan UI", "street": "Jalan Raya Kukusan 29", "city": "Depok"},
             headers={"X-CSRF-Token": reg_token},
         )
         self.assertEqual(ok_addr.status_code, 200)
@@ -380,7 +380,6 @@ class SecurityHardeningTests(unittest.TestCase):
         prof_html = client.get("/profile?tab=addresses").get_data(as_text=True)
         self.assertIn('id="addr-street"', prof_html)
         self.assertIn('minlength="5"', prof_html)
-        self.assertIn('minlength="6"', prof_html)
         self.assertIn('id="address-form-error"', prof_html)
 
         # 5. AJAX logout rotates CSRF and returns a fresh token so login works right away.

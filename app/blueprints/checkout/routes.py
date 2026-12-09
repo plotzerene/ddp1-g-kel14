@@ -602,10 +602,10 @@ def api_addresses_add():
     data = request.get_json(silent=True) or dict(request.form)
     street = str(data.get("street") or "").strip()
     city = str(data.get("city") or "").strip()
-    if len(street) < 5 or len(city) <= 5:
+    if len(street) < 5 or len(city) < 5:
         return jsonify(
             ok=False,
-            error="Alamat lengkap minimal 5 karakter dan kota & kode pos minimal 6 karakter.",
+            error="Alamat lengkap minimal 5 karakter dan kota & kode pos minimal 5 karakter.",
         ), 400
     book = AddressBook()
     user = current_user() or {}
