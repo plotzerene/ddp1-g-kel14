@@ -164,12 +164,19 @@ html:not([data-theme]) body:is([data-step="landing"], [data-step="detail"], [dat
   border-radius: 22px;
 }
 
-/* Squircle asli jika peramban mendukung (Chrome 139+); selain itu radius biasa. */
+/* Squircle asli jika peramban mendukung (Chrome 139+); pseudo-elemen ikut mewarisi agar sudut tidak ganda. */
 @supports (corner-shape: squircle) {
   .liquid-glass,
   .liquid-glass-dock,
   .liquid-glass-modal {
     corner-shape: squircle;
+  }
+
+  .liquid-glass::before,
+  .liquid-glass::after,
+  .liquid-glass-dock::before,
+  .liquid-glass-dock::after {
+    corner-shape: inherit;
   }
 }
 
