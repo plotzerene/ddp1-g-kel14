@@ -142,6 +142,8 @@
     var state = currentUserState();
     var badge = document.getElementById("sso-footer-badge");
     if (badge) badge.hidden = !state.is_ui_student;
+    var promoBanner = document.getElementById("promo-mahasiswa");
+    if (promoBanner) promoBanner.hidden = Boolean(state.is_ui_student);
 
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-guest]"), function (el) {
       el.hidden = state.authenticated;
