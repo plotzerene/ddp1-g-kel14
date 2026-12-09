@@ -282,6 +282,20 @@ class SsoRouteTests(unittest.TestCase):
         html = self.client.get("/cart").get_data(as_text=True)
         self.assertIn("/auth/sso/login?next=/cart", html)
 
+    def test_sso_promo_banner_hidden_when_logged_in_with_sso_ui(self):
+        guest_html = self.client.get("/home").get_data(as_text=True)
+        self.assertIn("Diskon Khusus Mahasiswa UI 15%", guest_html)
+        self.assertIn('id="promo-mahasiswa"', guest_html)
+
+        self.client.get("/auth/sso/login?next=/home")
+        with _get(CAS_SUCCESS_XML.format(user="budi")):
+            resp = self.client.get("/auth/callback/ui?ticket=ST-banner-1")
+        self.assertEqual(resp.status_code, 302)
+
+        sso_html = self.client.get("/home").get_data(as_text=True)
+        self.assertNotIn("Diskon Khusus Mahasiswa UI 15%", sso_html)
+        self.assertNotIn('id="promo-mahasiswa"', sso_html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -115,7 +115,8 @@
     </div>
   </section>
 
-  {# 2. BANNER ALERT SSO UI (Tepat di bawah Hero) #}
+  {# 2. BANNER ALERT SSO UI (Tepat di bawah Hero; disembunyikan jika sudah masuk lewat SSO UI) #}
+  {% if not (current_user and current_user.is_ui_student) %}
   <section class="sso-strip-wrap" id="promo-mahasiswa" aria-labelledby="sso-banner-title">
     <div class="container">
       <div class="sso-strip sso-strip--soft-yellow">
@@ -133,6 +134,7 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
   {# 3. TOP PROMO CAROUSEL (3 Kartu Sejajar + Navigasi Bulat + 9 Dots) #}
   <section class="promo-carousel-section" aria-label="Sorotan Promo Utama">
