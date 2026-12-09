@@ -152,6 +152,9 @@ class ServerSidePricingAndTtlTests(unittest.TestCase):
         self.assertNotIn("Evans Kano", html)
         self.assertNotIn("Kosan Kukusan Depok (Utama)", html)
         self.assertIn("Belum ada alamat pengiriman tersimpan", html)
+        self.assertNotIn("NIK TERSIMPAN", html)
+        self.assertNotIn("NOMOR WHATSAPP", html)
+        self.assertNotIn('id="auth-reg-phone"', html)
 
     def test_merch_checkout_requires_saved_shipping_address(self):
         client = self.app.test_client()
