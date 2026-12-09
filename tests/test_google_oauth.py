@@ -13,8 +13,10 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from app import create_app
+from app.blueprints.visualizer.models import get_venue
 from engines import cas_sso, google_oauth
 from engines.auth_engine import AuthError, AuthManager, EmailTakenError
+from werkzeug.security import generate_password_hash
 
 
 def _make_jwt(claims: dict) -> str:
@@ -230,34 +232,55 @@ class GoogleAccountLinkingTests(unittest.TestCase):
         with self.assertRaises(AuthError):
             am.change_password(u1.user_id, "anything", "newpassword123")
 
-    def test_ui_email_google_first_then_sso_ui_links_without_conflict(self):
+    def test_manual_login_with_ui_email_is_always_blocked_even_with_legacy_password_row(self):
+        am = AuthManager(self.db_path)
+        # Even if a legacy DB row exists for @ui.ac.id with a known password and is_ui_student=1,
+        # manual email+password login MUST reject it and NEVER grant the 15% UI student discount.
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO users (email, password_hash, full_name, is_ui_student, has_local_password) "
+                "VALUES (?, ?, ?, 1, 1)",
+                ("legacy.mhs@ui.ac.id", generate_password_hash("secret1234"), "Legacy Mhs"),
+            )
+            conn.execute(
+                "INSERT INTO users (email, password_hash, full_name, is_ui_student, has_local_password) "
+                "VALUES (?, ?, ?, 1, 1)",
+                ("tampered@gmail.com", generate_password_hash("secret1234"), "Tampered"),
+            )
+            conn.commit()
+
+        with self.assertRaises(AuthError):
+            am.register_user("baru@ui.ac.id", "secret1234", name="Baru")
+        with self.assertRaises(AuthError):
+            am.login_user("legacy.mhs@ui.ac.id", "secret1234")
+
+        # Even if a non-UI row had is_ui_student=1 tampered in DB, manual login never grants is_ui_student.
+        tampered = am.login_user("tampered@gmail.com", "secret1234")
+        self.assertFalse(tampered.is_ui_student)
+
+    def test_ui_email_google_first_then_sso_ui_grants_discount_and_links_without_conflict(self):
         am = AuthManager(self.db_path)
 
-        # 1. User logs in via Google Workspace UI first: real name & @ui.ac.id, NOT a UI student yet.
+        # 1. User logs in via Google Workspace UI first: verified @ui.ac.id grants is_ui_student=True!
         g_user = am.login_with_google("sub-budi-ui", email="budi.santoso@ui.ac.id", name="Budi Santoso")
         self.assertEqual(g_user.email, "budi.santoso@ui.ac.id")
         self.assertEqual(g_user.name, "Budi Santoso")
-        self.assertFalse(g_user.is_ui_student)
+        self.assertTrue(g_user.is_ui_student)
         self.assertFalse(g_user.has_local_password)
 
-        # 2. User later logs in via CAS SSO UI: upgrades same row to is_ui_student=True with zero conflict.
+        # 2. User later logs in via CAS SSO UI: shares the exact same row with zero conflict.
         sso_user = am.login_with_cas("budi.santoso")
         self.assertEqual(sso_user.user_id, g_user.user_id)
         self.assertEqual(sso_user.email, "budi.santoso@ui.ac.id")
         self.assertTrue(sso_user.is_ui_student)
         self.assertFalse(sso_user.has_local_password)
 
-        # 3. User later logs in via Google again: still same row, zero conflict, session is NOT is_ui_student.
+        # 3. Logging in via Google again still uses the same row with is_ui_student=True.
         g_again = am.login_with_google("sub-budi-ui", email="budi.santoso@ui.ac.id", name="Budi Santoso")
         self.assertEqual(g_again.user_id, g_user.user_id)
-        self.assertFalse(g_again.is_ui_student)
+        self.assertTrue(g_again.is_ui_student)
 
-        # 4. Logging in via CAS SSO UI again still grants UI student status.
-        sso_again = am.login_with_cas("budi.santoso")
-        self.assertEqual(sso_again.user_id, g_user.user_id)
-        self.assertTrue(sso_again.is_ui_student)
-
-    def test_ui_email_sso_first_then_google_links_without_conflict_or_privilege_leak(self):
+    def test_ui_email_sso_first_then_google_links_without_conflict_and_keeps_ui_student(self):
         am = AuthManager(self.db_path)
 
         # 1. User logs in via CAS SSO UI first.
@@ -265,15 +288,15 @@ class GoogleAccountLinkingTests(unittest.TestCase):
         self.assertEqual(sso_user.email, "citra.dewi@ui.ac.id")
         self.assertTrue(sso_user.is_ui_student)
 
-        # 2. User later logs in via Google Workspace UI with same email: no UNIQUE crash, no UI discount leak.
+        # 2. User later logs in via Google Workspace UI with same email: zero UNIQUE crash, stays UI student.
         g_user = am.login_with_google("sub-citra-ui", email="citra.dewi@ui.ac.id", name="Citra Dewi")
         self.assertEqual(g_user.user_id, sso_user.user_id)
         self.assertEqual(g_user.email, "citra.dewi@ui.ac.id")
         self.assertEqual(g_user.name, "Citra Dewi")
-        self.assertFalse(g_user.is_ui_student)
+        self.assertTrue(g_user.is_ui_student)
         self.assertFalse(g_user.has_local_password)
 
-        # 3. DB row still retains is_ui_student=1 and CAS login still works.
+        # 3. DB row retains is_ui_student=1 and google_sub, and CAS login still works.
         with sqlite3.connect(self.db_path) as conn:
             row = conn.execute("SELECT is_ui_student, google_sub FROM users WHERE id = ?", (sso_user.user_id,)).fetchone()
         self.assertEqual(row[0], 1)
@@ -334,10 +357,10 @@ class GoogleAccountLinkingTests(unittest.TestCase):
         self.assertEqual(rows["legacy.sso@ui.ac.id"], 0)
         self.assertEqual(rows["legacy.local@gmail.com"], 1)
 
-        # Linking Google onto the migrated legacy SSO row succeeds with zero conflict.
+        # Linking Google onto the migrated legacy SSO row succeeds with zero conflict and keeps UI student status.
         g = am.login_with_google("sub-legacy-sso", email="legacy.sso@ui.ac.id", name="Legacy SSO")
         self.assertEqual(g.email, "legacy.sso@ui.ac.id")
-        self.assertFalse(g.is_ui_student)
+        self.assertTrue(g.is_ui_student)
         self.assertFalse(g.has_local_password)
 
 
@@ -453,10 +476,16 @@ class GoogleOAuthFlaskFlowTests(unittest.TestCase):
         self.assertNotIn('id="open-change-password-btn"', prof_html)
         self.assertIn("Google Sign-In", prof_html)
 
-    def test_e2e_ui_email_via_google_keeps_sso_banner_then_upgrades_cleanly_via_sso(self):
+    def test_e2e_ui_email_via_google_grants_15_percent_discount_and_shares_account_with_sso(self):
         client = self._app().test_client()
 
-        # 1. Login via Google using an @ui.ac.id Google Workspace account.
+        # 1. Manual register & manual login with @ui.ac.id are both rejected (never grant discount).
+        reg_ui = client.post("/auth/register", json={"email": "budi.santoso@ui.ac.id", "password": "password123"})
+        self.assertEqual(reg_ui.status_code, 400)
+        login_ui = client.post("/auth/login", json={"email": "budi.santoso@ui.ac.id", "password": "password123"})
+        self.assertEqual(login_ui.status_code, 401)
+
+        # 2. Login via Google using verified @ui.ac.id Google Workspace account -> is_ui_student=True!
         cb, _, _ = self._complete_google_login(
             client,
             sub="sub-ui-workspace-1",
@@ -469,13 +498,29 @@ class GoogleOAuthFlaskFlowTests(unittest.TestCase):
             google_uid = sess["user_id"]
             self.assertEqual(sess["user_email"], "budi.santoso@ui.ac.id")
             self.assertEqual(sess["user_name"], "Budi Santoso")
-            self.assertFalse(sess["is_ui_student"])
+            self.assertTrue(sess["is_ui_student"])
+            self.assertTrue(sess.get("google_authenticated"))
 
-        # Promo banner for 15% UI student discount must STILL appear because SSO UI wasn't used.
+        # Promo banner is hidden and 15% UI student discount is applied at checkout!
         home_google = client.get("/home").get_data(as_text=True)
-        self.assertIn("Diskon Khusus Mahasiswa UI 15%", home_google)
+        self.assertNotIn("Diskon Khusus Mahasiswa UI 15%", home_google)
 
-        # 2. Now authenticate via SSO UI CAS without logging out first -> zero conflict, same user_id!
+        seat = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+        self.assertEqual(
+            client.post("/visualizer/api/cart", json={
+                "venue_id": "xxi-regular",
+                "seat_id": seat.seat_id,
+                "film": "sore",
+            }).status_code,
+            201,
+        )
+        pending = client.post("/checkout/pending", json={"mode": "ticket", "method": "qris"})
+        self.assertEqual(pending.status_code, 200)
+        totals = pending.get_json()["order"]["totals"]
+        self.assertEqual(totals["sso_discount"], 7_500)
+        self.assertEqual(totals["total"], 50_000 - 7_500 + 3_000)
+
+        # 3. Switching to CAS SSO UI shares the exact same user_id with zero conflict.
         sso_init = client.get("/auth/sso/login?next=/home", base_url="http://localhost:5000")
         self.assertEqual(sso_init.status_code, 302)
         with patch("engines.cas_sso.validate_ticket", return_value=cas_sso.CasIdentity(username="budi.santoso")):
@@ -488,10 +533,6 @@ class GoogleOAuthFlaskFlowTests(unittest.TestCase):
             self.assertTrue(sess["is_ui_student"])
             self.assertTrue(sess.get("sso_authenticated"))
             self.assertFalse(sess.get("google_authenticated"))
-
-        # Promo banner is now hidden for the verified SSO UI session!
-        home_sso = client.get("/home").get_data(as_text=True)
-        self.assertNotIn("Diskon Khusus Mahasiswa UI 15%", home_sso)
 
     def test_user_cancel_returns_friendly_401(self):
         client = self._app().test_client()

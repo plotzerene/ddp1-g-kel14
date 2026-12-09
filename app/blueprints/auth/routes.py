@@ -165,7 +165,7 @@ def register():
         user.user_id,
         user.email,
         user.name,
-        user.is_ui_student,
+        is_ui_student=False,
         has_local_password=True,
         provider="Email",
     )
@@ -195,7 +195,7 @@ def login():
         user.user_id,
         user.email,
         user.name,
-        user.is_ui_student,
+        is_ui_student=False,
         has_local_password=user.has_local_password,
         provider="Email",
     )
@@ -438,7 +438,7 @@ def google_callback():
         user.user_id,
         user.email,
         user.name,
-        is_ui_student=False,
+        is_ui_student=user.is_ui_student,
         has_local_password=user.has_local_password,
         provider="Google",
     )
@@ -458,7 +458,7 @@ def forgot_password():
     if am.verify_sso_email(email):
         return jsonify({
             "status": "error",
-            "message": "Akun @ui.ac.id tidak memakai kata sandi lokal. Silakan masuk lewat SSO UI.",
+            "message": "Akun @ui.ac.id tidak memakai kata sandi lokal. Silakan masuk lewat SSO UI atau Google.",
         }), 400
     if am.verify_google_email(email):
         return jsonify({

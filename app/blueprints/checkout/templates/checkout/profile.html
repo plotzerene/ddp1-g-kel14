@@ -303,7 +303,9 @@
         {% endif %}
       </div>
 
-      {% if user.is_ui_student %}
+      {% if user.is_ui_student and user.provider == 'Google' %}
+        <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan Google (@ui.ac.id). Pengaturan kata sandi dikelola langsung oleh akun Google / SSO Universitas Indonesia.</p>
+      {% elif user.is_ui_student %}
         <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan SSO UI. Pengaturan kata sandi dikelola langsung oleh sistem SSO Universitas Indonesia.</p>
       {% elif is_google_only %}
         <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan Google Sign-In. Pengaturan kata sandi dikelola langsung oleh akun Google Anda.</p>
