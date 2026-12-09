@@ -278,6 +278,14 @@ class QrisWebAndCheckoutIntegrationTests(unittest.TestCase):
         self.assertEqual(other_client.get(order["qris_svg_url"]).status_code, 404)
         self.assertEqual(other_client.get(order["qris_png_url"]).status_code, 404)
 
+    def test_checkout_ui_js_uses_defined_format_rupiah_and_reveals_panel_before_instructing(self):
+        with open("app/static/js/checkout_ui.js", encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertNotIn("rupiah(order.totals.total)", js)
+        self.assertIn("formatRupiah(order.totals.total)", js)
+        enter_fn = js.split("function enterInstructionStep", 1)[1].split("function setPayLoading", 1)[0]
+        self.assertLess(enter_fn.index("instPanel.hidden = false;"), enter_fn.index("paymentStep = 'instructing';"))
+
 
 if __name__ == "__main__":
     unittest.main()

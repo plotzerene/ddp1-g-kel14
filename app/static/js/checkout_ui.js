@@ -402,9 +402,11 @@
     var isCard = kind === 'card';
     if (instQrisBox) instQrisBox.hidden = !isQris;
     if (isQris && order) {
-      if (instQrisPreview && order.qris_svg_url) {
+      var svgUrl = order.qris_svg_url || (order.code ? '/checkout/qris/' + encodeURIComponent(order.code) + '.svg' : '');
+      var pngUrl = order.qris_png_url || (order.code ? '/checkout/qris/' + encodeURIComponent(order.code) + '.png?download=1' : '');
+      if (instQrisPreview && svgUrl) {
         var qrImg = document.createElement('img');
-        qrImg.src = order.qris_svg_url;
+        qrImg.src = svgUrl;
         qrImg.width = 184;
         qrImg.height = 184;
         qrImg.alt = 'QR Code Pembayaran QRIS Dinamis';
@@ -418,13 +420,13 @@
         instQrisNmid.textContent = 'NMID: ' + order.qris_nmid + (order.qris_city ? ' · ' + order.qris_city : '');
       }
       if (instQrisAmount && order.totals && typeof order.totals.total === 'number') {
-        instQrisAmount.textContent = rupiah(order.totals.total);
+        instQrisAmount.textContent = formatRupiah(order.totals.total);
       }
       if (instQrisCopyBtn && order.qris_payload) {
         instQrisCopyBtn.setAttribute('data-qris-payload', order.qris_payload);
       }
-      if (instQrisDownload && order.qris_png_url) {
-        instQrisDownload.href = order.qris_png_url;
+      if (instQrisDownload && pngUrl) {
+        instQrisDownload.href = pngUrl;
         instQrisDownload.hidden = false;
       }
     }
@@ -635,10 +637,10 @@
 
   function enterInstructionStep(checkedRadio, pendingOrder, shouldScroll) {
     if (!instPanel || !checkedRadio) return;
-    paymentStep = 'instructing';
     if (pendingOrder && pendingOrder.code) activeOrderCode = pendingOrder.code;
     populateInstruction(checkedRadio, pendingOrder);
     instPanel.hidden = false;
+    paymentStep = 'instructing';
     setPaymentRadiosLocked(true, checkedRadio.value);
     var secs = pendingOrder && Number(pendingOrder.remaining_seconds) > 0
       ? Number(pendingOrder.remaining_seconds)
@@ -648,7 +650,7 @@
       paySubmitLabel.textContent = 'Saya sudah bayar, terbitkan e-tiket';
     }
     if (shouldScroll && typeof instPanel.scrollIntoView === 'function') {
-      instPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      instPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
 
@@ -736,8 +738,18 @@
         if (input.name && input.name !== 'name' && input.name !== 'email') payload[input.name] = input.value.trim();
       });
       setPayLoading(true);
-      var res = await postJson('/checkout/pending', payload);
-      setPayLoading(false);
+      var res;
+      try {
+        res = await postJson('/checkout/pending', payload);
+      } catch (err) {
+        if (formAlertEl && formAlertTextEl) {
+          formAlertTextEl.textContent = 'Gagal terhubung ke server. Coba lagi.';
+          formAlertEl.hidden = false;
+        }
+        return;
+      } finally {
+        setPayLoading(false);
+      }
       if (!res.ok) {
         if (res.status === 401 && window.TitiketAuth) {
           window.TitiketAuth.requireAuth({ nextUrl: '/checkout/' });

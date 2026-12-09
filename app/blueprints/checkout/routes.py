@@ -729,8 +729,12 @@ def create_pending():
     session[PENDING_CODE_KEY] = saved["code"]
     response_order = dict(saved)
     if method_key == "qris":
-        response_order["qris_svg_url"] = url_for("checkout.order_qris_svg", code=saved["code"])
-        response_order["qris_png_url"] = url_for("checkout.order_qris_png", code=saved["code"], download=1)
+        response_order["qris_svg_url"] = url_for(
+            "checkout.order_qris_svg", code=saved["code"], v=qris_meta.get("qris_crc", "")
+        )
+        response_order["qris_png_url"] = url_for(
+            "checkout.order_qris_png", code=saved["code"], download=1, v=qris_meta.get("qris_crc", "")
+        )
     return jsonify(ok=True, order=response_order)
 
 
@@ -998,8 +1002,12 @@ def profile():
                 enriched["qris_nmid"] = qris_info["nmid"]
                 enriched["qris_merchant"] = qris_info["merchant_name"]
                 enriched["qris_city"] = qris_info["merchant_city"]
-                enriched["qris_svg_url"] = url_for("checkout.order_qris_svg", code=entry["code"])
-                enriched["qris_png_url"] = url_for("checkout.order_qris_png", code=entry["code"], download=1)
+                enriched["qris_svg_url"] = url_for(
+                    "checkout.order_qris_svg", code=entry["code"], v=qris_info["crc"]
+                )
+                enriched["qris_png_url"] = url_for(
+                    "checkout.order_qris_png", code=entry["code"], download=1, v=qris_info["crc"]
+                )
             pending_orders.append(enriched)
         elif entry.get("status") == "PAID":
             completed_orders.append(enriched)
