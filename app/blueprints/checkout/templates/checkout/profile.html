@@ -131,83 +131,28 @@
         <div class="order-card__head">
           <div>
             <span class="order-card__code num">Kode Booking: {{ ord.code }}</span>
-            <h2>{{ ord.tickets[0].event_title if ord.tickets else 'Pemesanan Tiket' }}</h2>
+            <h2>{{ ord.tickets[0].event_title if ord.tickets else ('Pesanan Merchandise' if ord.mode == 'merch' else 'Pemesanan Tiket') }}</h2>
           </div>
           <span class="order-status-pill order-status-pill--paid">Lunas &bull; Terverifikasi</span>
         </div>
         <div class="order-card__meta">
           <span>Tanggal Beli: <strong>{{ ord.paid_at }}</strong></span>
           <span>Metode: <strong>{{ ord.method }}</strong></span>
+          {% if ord.tickets %}
           <span>Tiket: <strong>{% for t in ord.tickets %}{{ t.item.seat_label }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></span>
+          {% elif ord.merch_items %}
+          <span>Merchandise: <strong>{% for m in ord.merch_items %}{{ m.name }} &times;{{ m.qty }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></span>
+          {% endif %}
         </div>
         <div class="order-card__footer">
           <strong class="num">{{ ord.totals.total | rupiah }}</strong>
           <div class="order-card__actions">
-            <button type="button" class="btn btn--primary btn--sm" data-open-eticket="{{ ord.code }}">
+            <a class="btn btn--primary btn--sm" href="{{ url_for('checkout.ticket', code=ord.code, **{'from': 'profile'}) }}">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-ticket"/></svg>
-              <span>Lihat E-Tiket</span>
-            </button>
+              <span>{{ 'Lihat Bukti Pesanan' if (ord.mode == 'merch' and not ord.tickets) else 'Lihat E-Tiket' }}</span>
+            </a>
           </div>
         </div>
-
-        <template id="eticket-tpl-{{ ord.code }}">
-          <div class="eticket-modal__list">
-            {% for ticket in ord.tickets %}
-            {% set item = ticket.item %}
-            {% set is_concert = (ticket.venue_type == "concert") or (ticket.event_type == "concert") %}
-            <article class="eticket checkout__section {{ 'eticket--concert' if is_concert else 'eticket--cinema' }}">
-              <div class="eticket__info">
-                <div class="eticket__top-tags">
-                  <span class="chip chip--accent">{{ item.category }}</span>
-                  <span class="eticket__paid-pill">TERVERIFIKASI</span>
-                </div>
-                <h3>{{ item.seat_label }}</h3>
-                <p class="eticket__venue">{{ ticket.event_title }}</p>
-                <dl class="pov-meta eticket__schedule">
-                  <div><dt>Tanggal Tayang</dt><dd>{{ ticket.show_date }}</dd></div>
-                  <div><dt>Waktu</dt><dd class="num">{{ ticket.show_time }}</dd></div>
-                  <div><dt>{{ 'Studio & Bioskop' if not is_concert else 'Venue Stadion' }}</dt><dd>{{ ticket.studio_cinema }}</dd></div>
-                  <div><dt>Kode Booking</dt><dd class="num">{{ ord.code }}</dd></div>
-                </dl>
-              </div>
-              {% if is_concert %}
-              <div class="eticket__barcode-wrap" aria-label="Barcode Code128 {{ ticket.code }}">
-                <svg class="eticket__barcode" viewBox="0 0 180 34" role="img" aria-label="Code128 {{ ticket.code }}" shape-rendering="crispEdges">
-                  <rect width="180" height="34" fill="#FFFFFF"/>
-                  <g fill="#0F172A">
-                    <rect x="4" y="3" width="2" height="28"/>
-                    <rect x="8" y="3" width="1" height="28"/>
-                    <rect x="11" y="3" width="3" height="28"/>
-                    {% for ch in ticket.code %}
-                    {% set base_x = 18 + (loop.index0 * 10) %}
-                    {% set w1 = ((loop.index * 2) % 3) + 1 %}
-                    {% set w2 = ((loop.index + 1) % 2) + 1 %}
-                    {% if base_x < 164 %}
-                    <rect x="{{ base_x }}" y="3" width="{{ w1 }}" height="28"/>
-                    <rect x="{{ base_x + w1 + 2 }}" y="3" width="{{ w2 }}" height="28"/>
-                    <rect x="{{ base_x + w1 + w2 + 4 }}" y="3" width="1" height="28"/>
-                    {% endif %}
-                    {% endfor %}
-                    <rect x="168" y="3" width="2" height="28"/>
-                    <rect x="172" y="3" width="3" height="28"/>
-                  </g>
-                </svg>
-                <span class="eticket__barcode-text num">{{ ticket.code }}</span>
-              </div>
-              {% else %}
-              <div class="eticket__code" aria-label="QR Code Tiket {{ ticket.code }}">
-                {% set size = ticket.matrix | length %}
-                <svg viewBox="0 0 {{ size }} {{ size }}" role="img" aria-label="QR Code Tiket {{ ticket.code }}" shape-rendering="crispEdges">
-                  <rect width="{{ size }}" height="{{ size }}" fill="#F8FAFC"/>
-                  {% for row in ticket.matrix %}{% set y = loop.index0 %}{% for cell in row %}{% if cell %}<rect x="{{ loop.index0 }}" y="{{ y }}" width="1" height="1" fill="#0F0F23"/>{% endif %}{% endfor %}{% endfor %}
-                </svg>
-                <span class="num">{{ ticket.code }}</span>
-              </div>
-              {% endif %}
-            </article>
-            {% endfor %}
-          </div>
-        </template>
       </article>
       {% endfor %}
     {% endif %}
@@ -404,14 +349,6 @@
     </div>
     <p class="qris-modal__hint">Pindai kode QR dinamis ini di GoPay, BCA, Mandiri, BRI, BNI, DANA, atau ShopeePay — nominal tagihan terisi otomatis.</p>
   </div>
-</dialog>
-
-<dialog class="eticket-modal" id="profile-eticket-modal" aria-labelledby="profile-eticket-title">
-  <div class="eticket-modal__head">
-    <h2 id="profile-eticket-title">Detail E-Tiket Resmi</h2>
-    <button type="button" class="btn btn--secondary btn--sm" id="profile-eticket-close">Tutup</button>
-  </div>
-  <div id="profile-eticket-body"></div>
 </dialog>
 
 <!-- POP-OUT MODAL UBAH KATA SANDI (Liquid Glass Theme) -->

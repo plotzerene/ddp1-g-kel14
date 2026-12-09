@@ -814,12 +814,14 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(unlock_res.status_code, 200)
         self.assertTrue(unlock_res.get_json()["unlocked"])
 
-        # Re-pay & verify Completed tab shows Lihat E-Tiket modal template.
+        # Re-pay & verify Completed tab links Lihat E-Tiket directly to /checkout/ticket page.
         paid = guest.post("/checkout/pay", data={"name": "Budi Mahasiswa", "email": "budi@ui.ac.id", "method": "qris"})
         self.assertEqual(paid.status_code, 302)
         profile_paid = guest.get("/profile?tab=completed").get_data(as_text=True)
         self.assertIn("Lihat E-Tiket", profile_paid)
-        self.assertIn("QR Code Tiket", profile_paid)
+        self.assertIn("/checkout/ticket?code=", profile_paid)
+        ticket_page = guest.get("/checkout/ticket").get_data(as_text=True)
+        self.assertIn("QR Code Tiket", ticket_page)
 
         # New order cancelled -> appears under Dibatalkan tab.
         self.assertEqual(guest.post("/visualizer/api/cart", json={"venue_id": "xxi-regular", "seat_id": seat_two}).status_code, 201)

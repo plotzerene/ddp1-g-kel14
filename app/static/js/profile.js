@@ -1,9 +1,6 @@
-// profile.js: manajemen tab status pesanan, buku alamat pengiriman, hitung mundur, dan modal e-tiket.
+// profile.js: manajemen tab status pesanan, buku alamat pengiriman, hitung mundur, dan modal QRIS.
 (function () {
   var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-profile-tab]'));
-  var eticketModal = document.getElementById('profile-eticket-modal');
-  var eticketBody = document.getElementById('profile-eticket-body');
-  var eticketClose = document.getElementById('profile-eticket-close');
   var qrisModal = document.getElementById('profile-qris-modal');
   var qrisClose = document.getElementById('profile-qris-close');
   var addressModal = document.getElementById('address-sheet-modal');
@@ -104,18 +101,6 @@
             profileQrisCopy.textContent = 'Salin Payload QRIS';
           }, 2000);
         });
-      }
-      return;
-    }
-    var openBtn = event.target.closest('[data-open-eticket]');
-    if (openBtn && eticketModal && eticketBody) {
-      var code = openBtn.getAttribute('data-open-eticket');
-      var tpl = document.getElementById('eticket-tpl-' + code);
-      if (tpl) {
-        eticketBody.innerHTML = '';
-        eticketBody.appendChild(tpl.content.cloneNode(true));
-        if (typeof eticketModal.showModal === 'function') eticketModal.showModal();
-        else eticketModal.setAttribute('open', '');
       }
       return;
     }
@@ -250,12 +235,6 @@
     qrisClose.addEventListener('click', function () {
       if (typeof qrisModal.close === 'function') qrisModal.close();
       else qrisModal.removeAttribute('open');
-    });
-  }
-  if (eticketClose && eticketModal) {
-    eticketClose.addEventListener('click', function () {
-      if (typeof eticketModal.close === 'function') eticketModal.close();
-      else eticketModal.removeAttribute('open');
     });
   }
 })();

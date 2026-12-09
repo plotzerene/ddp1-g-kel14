@@ -3,7 +3,12 @@
 #}
 {% extends "base.html" %}
 {% set step = "checkout" %}
+{% if from_profile %}
+{% set back_href = url_for('checkout.profile', tab='completed') %}
+{% set back_label = 'Kembali ke Pesanan Saya' %}
+{% else %}
 {% set back_href = (url_for('events.coldplay_overview') if tickets and tickets[0].venue_type == 'concert' else (url_for('events.movie', slug=tickets[0].item.event_id) if tickets else url_for('landing.index'))) %}
+{% endif %}
 {% set theme_color = "#FFFFFF" %}
 {% block title %}E-Tiket Resmi {{ order.code }}{% endblock %}
 

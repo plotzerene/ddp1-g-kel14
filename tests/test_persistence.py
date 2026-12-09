@@ -127,13 +127,41 @@ class PersistenceTests(unittest.TestCase):
         login = c2.post("/auth/login", json={"email": "budi@example.com", "password": "password123"})
         self.assertEqual(login.status_code, 200)
 
-        profile_html = c2.get("/profile?tab=completed").get_data(as_text=True)
+        profile_html = c2.get("/pesanan?tab=completed").get_data(as_text=True)
         self.assertIn(order_code, profile_html)
         self.assertIn(available.label, profile_html)
+        self.assertIn(f'/checkout/ticket?code={order_code}&amp;from=profile', profile_html)
+        self.assertNotIn("data-open-eticket", profile_html)
+        self.assertNotIn("profile-eticket-modal", profile_html)
 
-        ticket_html = c2.get(f"/checkout/ticket?code={order_code}").get_data(as_text=True)
+        ticket_html = c2.get(f"/checkout/ticket?code={order_code}&from=profile").get_data(as_text=True)
         self.assertIn(order_code, ticket_html)
         self.assertIn("Budi Santoso", ticket_html)
+        self.assertIn("Kembali ke Pesanan Saya", ticket_html)
+        self.assertIn("boarding-pass", ticket_html)
+
+        # Pesanan yang belum PAID tidak bisa dibuka di halaman e-tiket resmi.
+        app2.config["ORDERS_STORE"].upsert(
+            "user:budi@example.com",
+            {
+                "code": "TP-UNPAID99",
+                "status": "PENDING",
+                "mode": "ticket",
+                "created_at": "09 Des 2026 · 22.00 WIB",
+                "expires_ts": 9_999_999_999.0,
+                "buyer": {"name": "Budi Santoso", "email": "budi@example.com"},
+                "attendees": [],
+                "method_key": "qris",
+                "method": "QRIS",
+                "items": [],
+                "addons": [],
+                "merch_items": [],
+                "totals": {"total": 53_000},
+            },
+        )
+        unpaid_resp = c2.get("/checkout/ticket?code=TP-UNPAID99")
+        self.assertEqual(unpaid_resp.status_code, 302)
+        self.assertIn("tab=pending", unpaid_resp.headers["Location"])
 
         addr_html = c2.get("/profile?tab=addresses").get_data(as_text=True)
         self.assertIn("Kantor Sudirman", addr_html)

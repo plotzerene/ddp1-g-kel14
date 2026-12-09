@@ -1013,8 +1013,11 @@ def ticket():
         order = get_order_store().find(active_order_owner(), raw_order)
     if not order:
         if not current_user():
-            return redirect(url_for("checkout.cart", auth="required", next=url_for("checkout.ticket")))
+            next_here = request.full_path.rstrip("?")
+            return redirect(url_for("checkout.cart", auth="required", next=next_here))
         return redirect(url_for("checkout.cart"))
+    if order.get("status") and order.get("status") != "PAID":
+        return redirect(url_for("checkout.profile", tab="pending"))
     tickets = _build_tickets(order)
     parsed_items = [t["item"] for t in tickets]
     return render_template(
@@ -1026,6 +1029,7 @@ def ticket():
         shipping_address=order.get("shipping_address"),
         stepper_viz_href=_stepper_viz_href(parsed_items),
         crowd_guide=_concert_crowd_guide(tickets),
+        from_profile=(request.args.get("from") == "profile"),
     )
 
 
