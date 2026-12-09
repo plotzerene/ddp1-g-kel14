@@ -11,7 +11,7 @@ from datetime import datetime
 
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
 from ...db import SeatAlreadySoldError, SoldSeatStore, make_screening_key, resolve_db_path
-from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, current_app, jsonify, make_response, redirect, render_template, request, session, url_for
 
 from engines.qris import (
     QrisError,
@@ -1029,16 +1029,21 @@ def profile():
     if active_tab not in ("pending", "completed", "cancelled", "account", "addresses"):
         active_tab = "pending"
     addr_book = AddressBook()
-    return render_template(
-        "checkout/profile.html",
-        user=user,
-        active_tab=active_tab,
-        pending_orders=pending_orders,
-        completed_orders=completed_orders,
-        cancelled_orders=cancelled_orders,
-        addresses=addr_book.list(),
-        active_address=addr_book.active(),
+    resp = make_response(
+        render_template(
+            "checkout/profile.html",
+            user=user,
+            active_tab=active_tab,
+            pending_orders=pending_orders,
+            completed_orders=completed_orders,
+            cancelled_orders=cancelled_orders,
+            addresses=addr_book.list(),
+            active_address=addr_book.active(),
+        )
     )
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    resp.headers["Vary"] = "Cookie"
+    return resp
 
 
 @checkout_bp.get("/profile/resume/<code>")

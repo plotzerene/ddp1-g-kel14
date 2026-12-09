@@ -321,7 +321,13 @@
     var target = pending && pending.nextUrl ? pending.nextUrl : fallbackNext;
     writePending(null);
     if (target) {
-      window.location.href = safeLocalPath(target, "/checkout/");
+      var dest = safeLocalPath(target, "/checkout/");
+      var currentHere = window.location.pathname + window.location.search;
+      if (dest === currentHere || dest.split("#")[0] === currentHere) {
+        window.location.reload();
+      } else {
+        window.location.href = dest;
+      }
       return;
     }
     if (document.getElementById("intro-gate") || window.location.pathname === "/" || window.location.pathname === "/intro") {
@@ -334,7 +340,10 @@
       }, 420);
       return;
     }
-    if (window.location.pathname.indexOf("/profile") === 0 || window.location.pathname.indexOf("/pesanan") === 0) {
+    var pathLower = String(window.location.pathname || "").toLowerCase();
+    var stepName = (document.body && document.body.dataset && document.body.dataset.step) || "";
+    var isVisualizer = pathLower.indexOf("/visualizer") === 0 || pathLower.indexOf("/studio_pov") === 0 || stepName === "visualizer";
+    if (!isVisualizer) {
       window.location.reload();
       return;
     }
@@ -370,9 +379,11 @@
       setDatasetUser(null);
       writePending(null);
       syncAuthIndicators();
-      if (window.location.pathname.indexOf("/checkout") === 0) {
+      var logoutPath = String(window.location.pathname || "").toLowerCase();
+      var logoutStep = (document.body && document.body.dataset && document.body.dataset.step) || "";
+      if (logoutPath.indexOf("/checkout") === 0) {
         window.location.href = "/cart";
-      } else if (window.location.pathname.indexOf("/profile") === 0 || window.location.pathname.indexOf("/pesanan") === 0) {
+      } else if (logoutStep === "profile" || logoutPath.indexOf("/profile") === 0 || logoutPath.indexOf("/pesanan") === 0) {
         window.location.reload();
       }
       return;

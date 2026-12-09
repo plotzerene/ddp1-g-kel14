@@ -78,6 +78,12 @@ def create_app(config: dict | None = None) -> Flask:
     app.jinja_env.filters["rupiah"] = format_rupiah
     app.jinja_env.filters["rupiah_short"] = format_rupiah_short
 
+    def static_v(filename: str) -> int:
+        try:
+            return int(os.path.getmtime(os.path.join(app.static_folder or "", filename)))
+        except OSError:
+            return 0
+
     @app.context_processor
     def inject_globals() -> dict:
         try:
@@ -96,6 +102,7 @@ def create_app(config: dict | None = None) -> Flask:
             "ticket_cart_count": ticket_count,
             "merch_cart_count": merch_count,
             "asset_url": asset_url,
+            "static_v": static_v,
             "poster_fallback_url": asset_url(POSTER_FALLBACK_REL) or "/static/images/posters/poster_fallback.svg",
             "sso_ui_login_url": sso_ui_login_url,
             "google_login_url": google_login_url,

@@ -41,7 +41,7 @@
   {# Liquid Glass dimuat terakhir: kelas utilitasnya menang atas gaya komponen halaman. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/liquid_glass.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/assistant.css') }}">
-  <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/csrf.js', v=static_v('js/csrf.js')) }}"></script>
 </head>
 {% set current_step = step | default("") %}
 {% set focused = focused_header | default(current_step in ("visualizer", "checkout")) %}
@@ -432,7 +432,7 @@
   <div id="reservation-expired-root"></div>
   <div class="page-fade-curtain" id="page-fade-curtain" aria-hidden="true"></div>
   {% block assistant %}{% include "components/assistant.html" %}{% endblock %}
-  <script src="{{ url_for('static', filename='js/auth_modal.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/auth_modal.js', v=static_v('js/auth_modal.js')) }}" defer></script>
   <script src="{{ url_for('static', filename='js/theme.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/assistant.js') }}" defer></script>
   {% block scripts %}{% endblock %}
