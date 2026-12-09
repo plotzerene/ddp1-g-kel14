@@ -264,10 +264,38 @@ class SecurityHardeningTests(unittest.TestCase):
         limited_hm = client.get("/visualizer/api/venues/xxi-premiere/heatmap")
         self.assertEqual(limited_hm.status_code, 429)
 
+        # 4. Checkout, Cart, Addresses, dan QRIS endpoints juga terkena rate limit + Retry-After
+        extra_limits = [
+            ("/checkout/pending", 20, {"mode": "ticket", "method": "qris"}),
+            ("/checkout/pay", 15, {"mode": "ticket", "method": "qris"}),
+            ("/visualizer/api/cart", 30, {"venue_id": "invalid-venue", "seat_id": "X1"}),
+            ("/checkout/api/addresses", 15, {"street": "x", "city": "y"}),
+            ("/qris/api/convert", 30, {"amount": 0}),
+        ]
+        for path, max_hits, body in extra_limits:
+            for _ in range(max_hits):
+                r = client.post(path, json=body)
+                self.assertNotEqual(r.status_code, 429, f"{path} hit 429 too early")
+            blocked = client.post(path, json=body)
+            self.assertEqual(blocked.status_code, 429, f"{path} should be rate-limited after {max_hits} hits")
+            self.assertIn("Retry-After", blocked.headers)
+
     def test_production_rejects_weak_secret_key_and_sets_security_headers(self):
         with patch.dict(os.environ, {"TIKETPOV_ENV": "production", "TIKETPOV_SECRET_KEY": ""}):
             with self.assertRaises(RuntimeError):
                 create_app({"DATABASE_PATH": self.db_path})
+
+        # Mode dev: CSP tetap aktif, tetapi HSTS TIDAK dikirim (agar localhost HTTP tetap bisa dibuka).
+        with patch.dict(os.environ, {"TIKETPOV_ENV": "development"}):
+            dev_app = create_app({"TESTING": True, "DATABASE_PATH": self.db_path})
+        dev_resp = dev_app.test_client().get("/home")
+        dev_csp = dev_resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", dev_csp)
+        self.assertIn("object-src 'none'", dev_csp)
+        self.assertIn("frame-ancestors 'self'", dev_csp)
+        self.assertIn("worker-src 'self' blob:", dev_csp)
+        self.assertNotIn("'unsafe-eval'", dev_csp)
+        self.assertNotIn("Strict-Transport-Security", dev_resp.headers)
 
         with patch.dict(os.environ, {"TIKETPOV_ENV": "production"}):
             prod_app = create_app({
@@ -282,6 +310,12 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
         self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+        self.assertIn("default-src 'self'", resp.headers.get("Content-Security-Policy", ""))
+        self.assertIn("form-action 'self'", resp.headers.get("Content-Security-Policy", ""))
+        self.assertEqual(
+            resp.headers.get("Strict-Transport-Security"),
+            "max-age=31536000; includeSubDomains",
+        )
 
     def test_checkout_derives_buyer_from_session_and_ignores_spoofed_identity(self):
         app = self._secure_app(CSRF_ENABLED=False, RATELIMIT_ENABLED=False)

@@ -27,8 +27,32 @@ RATE_LIMIT_RULES: dict[tuple[str, str], tuple[int, int]] = {
     ("POST", "/auth/reset-password"): (10, 900),
     ("POST", "/auth/change-password"): (10, 900),
     ("POST", "/api/assistant/chat"): (20, 300),
+    ("POST", "/checkout/pending"): (20, 300),
+    ("POST", "/checkout/pay"): (15, 300),
+    ("POST", "/visualizer/api/cart"): (30, 60),
+    ("POST", "/checkout/api/addresses"): (15, 300),
+    ("POST", "/qris/api/convert"): (30, 60),
     ("GET", "heatmap"): (30, 60),
 }
+
+# Content-Security-Policy: semua aset self-hosted; `wasm-unsafe-eval` + `blob:` hanya untuk Three.js GLTF/DRACO.
+DEFAULT_CSP = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "media-src 'self' blob:",
+        "connect-src 'self' blob: data:",
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'self'",
+        "form-action 'self'",
+    )
+)
+HSTS_HEADER_VALUE = "max-age=31536000; includeSubDomains"
 
 
 def is_production_env() -> bool:
@@ -56,6 +80,9 @@ def validate_production_config(app: Flask, explicit_config: dict | None = None) 
         explicit_secure = bool(explicit_config and "SESSION_COOKIE_SECURE" in explicit_config)
         if not explicit_secure and cookie_secure_env not in ("0", "false", "no"):
             app.config["SESSION_COOKIE_SECURE"] = True
+        app.config.setdefault("HSTS_ENABLED", bool(app.config.get("SESSION_COOKIE_SECURE", False)))
+    else:
+        app.config.setdefault("HSTS_ENABLED", False)
 
 
 def get_csrf_token() -> str:
@@ -220,4 +247,9 @@ def init_security(app: Flask, explicit_config: dict | None = None) -> None:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        csp = app.config.get("CONTENT_SECURITY_POLICY", DEFAULT_CSP)
+        if csp:
+            response.headers.setdefault("Content-Security-Policy", str(csp))
+        if app.config.get("HSTS_ENABLED"):
+            response.headers.setdefault("Strict-Transport-Security", HSTS_HEADER_VALUE)
         return response
