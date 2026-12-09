@@ -8,10 +8,13 @@ import tempfile
 import threading
 import unittest
 
+from unittest.mock import patch
+
 from app import create_app
 from app.blueprints.visualizer.engine.seat_lock import SeatLockStore
 from app.blueprints.visualizer.models import get_venue
 from app.db import SeatAlreadySoldError, SoldSeatStore, make_screening_key
+from app.shared_state import OrderStore
 
 
 class FakeWallClock:
@@ -304,6 +307,75 @@ class PersistenceTests(unittest.TestCase):
         self.assertIn("XXI Limited Stainless Tumbler 750ml", cart_html)
         self.assertIn("Rumah Menteng", cart_html)
         self.assertIn("Combo Popcorn + Minuman", cart_html)
+
+    def test_finalize_paid_order_is_atomic_and_idempotent(self):
+        orders = OrderStore(db_path=self.db_path)
+        sold = SoldSeatStore(self.db_path)
+        sk = make_screening_key("xxi-regular", "sore", "AGORA MALL XXI", "Sabtu, 14 Nov 2026", "19:00 WIB")
+        owner = "user:atomic@example.com"
+        pending_order = {
+            "code": "TP-ATOMIC01",
+            "status": "PENDING",
+            "mode": "ticket",
+            "created_at": "09 Des 2026 · 21.00 WIB",
+            "expires_ts": 9_999_999_999.0,
+            "buyer": {"name": "Atomic", "email": "atomic@example.com"},
+            "attendees": [],
+            "method_key": "qris",
+            "method": "QRIS",
+            "items": [],
+            "addons": [],
+            "merch_items": [],
+            "totals": {"total": 53_000},
+        }
+        orders.upsert(owner, pending_order)
+
+        # 1. Crash/error during order upsert MUST roll back sold_seats in the same transaction.
+        paid_order = dict(pending_order, status="PAID", paid_at="09 Des 2026 · 21.01 WIB")
+        with patch.object(orders, "_upsert_with_conn", side_effect=sqlite3.OperationalError("simulated crash")):
+            with self.assertRaises(sqlite3.OperationalError):
+                orders.finalize_paid_order(
+                    owner,
+                    paid_order,
+                    sold_entries=[(sk, "xxi-regular", "D7")],
+                    sold_store=sold,
+                )
+
+        self.assertFalse(sold.is_sold(sk, "D7"))
+        self.assertEqual(orders.find(owner, "TP-ATOMIC01")["status"], "PENDING")
+
+        # 2. Clean finalize succeeds and marks both sold_seats and orders.PAID together.
+        saved = orders.finalize_paid_order(
+            owner,
+            paid_order,
+            sold_entries=[(sk, "xxi-regular", "D7")],
+            sold_store=sold,
+        )
+        self.assertEqual(saved["status"], "PAID")
+        self.assertTrue(sold.is_sold(sk, "D7"))
+        self.assertEqual(orders.find(owner, "TP-ATOMIC01")["status"], "PAID")
+
+        # 3. Duplicate delivery (double-click / webhook retry) with same order code is idempotent.
+        retried = orders.finalize_paid_order(
+            owner,
+            paid_order,
+            sold_entries=[(sk, "xxi-regular", "D7")],
+            sold_store=sold,
+        )
+        self.assertEqual(retried["code"], "TP-ATOMIC01")
+        self.assertEqual(retried["status"], "PAID")
+
+        # 4. Different order claiming the same sold seat fails and writes NO PAID order row.
+        other_owner = "user:other@example.com"
+        loser_order = dict(paid_order, code="TP-LOSER02", buyer={"name": "Other", "email": "other@example.com"})
+        with self.assertRaises(SeatAlreadySoldError):
+            orders.finalize_paid_order(
+                other_owner,
+                loser_order,
+                sold_entries=[(sk, "xxi-regular", "D7")],
+                sold_store=sold,
+            )
+        self.assertIsNone(orders.find(other_owner, "TP-LOSER02"))
 
 
 if __name__ == "__main__":

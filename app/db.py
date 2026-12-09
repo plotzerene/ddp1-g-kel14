@@ -317,33 +317,52 @@ class SoldSeatStore:
             )
         return clean_seats
 
+    def _mark_sold_many_with_conn(
+        self,
+        conn: sqlite3.Connection,
+        clean: list[tuple[str, str, str]],
+        order_code: str,
+        owner_key: str,
+        sold_at: str,
+    ) -> list[str]:
+        conflicts: list[str] = []
+        to_insert: list[tuple[str, str, str, str, str, str]] = []
+        for sk, vid, sid in clean:
+            row = conn.execute(
+                "SELECT order_code FROM sold_seats WHERE screening_key = ? AND seat_id = ?",
+                (sk, sid),
+            ).fetchone()
+            if row is not None:
+                if str(row["order_code"]) != order_code:
+                    conflicts.append(sid)
+                continue
+            to_insert.append((sk, sid, vid, order_code, owner_key, sold_at))
+        if conflicts:
+            raise SeatAlreadySoldError(conflicts)
+        if to_insert:
+            conn.executemany(
+                """
+                INSERT INTO sold_seats (screening_key, seat_id, venue_id, order_code, owner_key, sold_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                to_insert,
+            )
+        return [sid for _, _, sid in clean]
+
     def mark_sold_many(
         self,
         entries: Sequence[tuple[str, str, str]],
         order_code: str,
         owner_key: str,
         sold_at: str,
+        *,
+        conn: sqlite3.Connection | None = None,
     ) -> list[str]:
-        """Tandai banyak kursi lintas screening sebagai terjual dalam satu transaksi atomik."""
+        """Tandai banyak kursi lintas screening sebagai terjual secara atomik (idempoten per order_code)."""
         clean = [(str(sk), str(vid), str(sid)) for sk, vid, sid in entries if sk and sid]
         if not clean:
             return []
-        with transaction(self.db_path) as conn:
-            conflicts: list[str] = []
-            for sk, _, sid in clean:
-                row = conn.execute(
-                    "SELECT 1 FROM sold_seats WHERE screening_key = ? AND seat_id = ?",
-                    (sk, sid),
-                ).fetchone()
-                if row is not None:
-                    conflicts.append(sid)
-            if conflicts:
-                raise SeatAlreadySoldError(conflicts)
-            conn.executemany(
-                """
-                INSERT INTO sold_seats (screening_key, seat_id, venue_id, order_code, owner_key, sold_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                [(sk, sid, vid, order_code, owner_key, sold_at) for sk, vid, sid in clean],
-            )
-        return [sid for _, _, sid in clean]
+        if conn is not None:
+            return self._mark_sold_many_with_conn(conn, clean, order_code, owner_key, sold_at)
+        with transaction(self.db_path) as tx_conn:
+            return self._mark_sold_many_with_conn(tx_conn, clean, order_code, owner_key, sold_at)

@@ -29,7 +29,7 @@ Bentuk satu item keranjang di session (lihat `CartItem`):
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, MutableMapping
+from typing import Any, MutableMapping, Sequence
 import json
 import secrets
 import threading
@@ -37,7 +37,7 @@ import time
 
 from flask import current_app, has_app_context, has_request_context, session
 
-from .db import get_connection, init_db, resolve_db_path, transaction
+from .db import SoldSeatStore, get_connection, init_db, resolve_db_path, transaction
 
 CART_SESSION_KEY = "tiketpov_cart"
 MAX_CART_ITEMS = 6          # cookie session Flask dibatasi ±4 KB; pindah ke DB bila perlu lebih
@@ -488,76 +488,82 @@ class OrderStore:
             (time.strftime("%d %b %Y · %H.%M WIB"), owner, now_ts),
         )
 
-    def upsert(self, owner: str, order: dict[str, Any]) -> dict[str, Any]:
+    def _upsert_with_conn(self, conn, owner: str, copy: dict[str, Any]) -> None:
+        now_ts = time.time()
+        existing = conn.execute(
+            "SELECT created_ts FROM orders WHERE code = ?",
+            (str(copy.get("code", "")),),
+        ).fetchone()
+        created_ts = float(existing["created_ts"]) if existing else now_ts
+        conn.execute(
+            """
+            INSERT INTO orders (
+                code, owner_key, status, mode, created_at, created_ts, expires_ts,
+                paid_at, cancelled_at, cancel_reason, buyer_json, attendees_json,
+                method_key, method, payment_kind, payment_code, deeplink,
+                items_json, addons_json, merch_items_json, shipping_address_json,
+                totals_json, viz_href
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                owner_key = excluded.owner_key,
+                status = excluded.status,
+                mode = excluded.mode,
+                created_at = excluded.created_at,
+                expires_ts = excluded.expires_ts,
+                paid_at = excluded.paid_at,
+                cancelled_at = excluded.cancelled_at,
+                cancel_reason = excluded.cancel_reason,
+                buyer_json = excluded.buyer_json,
+                attendees_json = excluded.attendees_json,
+                method_key = excluded.method_key,
+                method = excluded.method,
+                payment_kind = excluded.payment_kind,
+                payment_code = excluded.payment_code,
+                deeplink = excluded.deeplink,
+                items_json = excluded.items_json,
+                addons_json = excluded.addons_json,
+                merch_items_json = excluded.merch_items_json,
+                shipping_address_json = excluded.shipping_address_json,
+                totals_json = excluded.totals_json,
+                viz_href = excluded.viz_href
+            """,
+            (
+                str(copy.get("code", "")),
+                owner,
+                str(copy.get("status", "PENDING")),
+                str(copy.get("mode", "ticket")),
+                str(copy.get("created_at", "")),
+                created_ts,
+                float(copy["expires_ts"]) if copy.get("expires_ts") is not None else None,
+                copy.get("paid_at"),
+                copy.get("cancelled_at"),
+                copy.get("cancel_reason"),
+                json.dumps(copy.get("buyer") or {}, ensure_ascii=False),
+                json.dumps(copy.get("attendees") or [], ensure_ascii=False),
+                str(copy.get("method_key", "")),
+                str(copy.get("method", "")),
+                str(copy.get("payment_kind", "")),
+                str(copy.get("payment_code", "")),
+                str(copy.get("deeplink", "")),
+                json.dumps(copy.get("items") or [], ensure_ascii=False),
+                json.dumps(copy.get("addons") or [], ensure_ascii=False),
+                json.dumps(copy.get("merch_items") or [], ensure_ascii=False),
+                json.dumps(copy["shipping_address"], ensure_ascii=False)
+                if copy.get("shipping_address") is not None
+                else None,
+                json.dumps(copy.get("totals") or {}, ensure_ascii=False),
+                str(copy.get("viz_href", "")),
+            ),
+        )
+
+    def upsert(self, owner: str, order: dict[str, Any], *, conn=None) -> dict[str, Any]:
         copy = dict(order)
         if self.db_path:
-            now_ts = time.time()
-            with transaction(self.db_path) as conn:
-                existing = conn.execute(
-                    "SELECT created_ts FROM orders WHERE code = ?",
-                    (str(copy.get("code", "")),),
-                ).fetchone()
-                created_ts = float(existing["created_ts"]) if existing else now_ts
-                conn.execute(
-                    """
-                    INSERT INTO orders (
-                        code, owner_key, status, mode, created_at, created_ts, expires_ts,
-                        paid_at, cancelled_at, cancel_reason, buyer_json, attendees_json,
-                        method_key, method, payment_kind, payment_code, deeplink,
-                        items_json, addons_json, merch_items_json, shipping_address_json,
-                        totals_json, viz_href
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(code) DO UPDATE SET
-                        owner_key = excluded.owner_key,
-                        status = excluded.status,
-                        mode = excluded.mode,
-                        created_at = excluded.created_at,
-                        expires_ts = excluded.expires_ts,
-                        paid_at = excluded.paid_at,
-                        cancelled_at = excluded.cancelled_at,
-                        cancel_reason = excluded.cancel_reason,
-                        buyer_json = excluded.buyer_json,
-                        attendees_json = excluded.attendees_json,
-                        method_key = excluded.method_key,
-                        method = excluded.method,
-                        payment_kind = excluded.payment_kind,
-                        payment_code = excluded.payment_code,
-                        deeplink = excluded.deeplink,
-                        items_json = excluded.items_json,
-                        addons_json = excluded.addons_json,
-                        merch_items_json = excluded.merch_items_json,
-                        shipping_address_json = excluded.shipping_address_json,
-                        totals_json = excluded.totals_json,
-                        viz_href = excluded.viz_href
-                    """,
-                    (
-                        str(copy.get("code", "")),
-                        owner,
-                        str(copy.get("status", "PENDING")),
-                        str(copy.get("mode", "ticket")),
-                        str(copy.get("created_at", "")),
-                        created_ts,
-                        float(copy["expires_ts"]) if copy.get("expires_ts") is not None else None,
-                        copy.get("paid_at"),
-                        copy.get("cancelled_at"),
-                        copy.get("cancel_reason"),
-                        json.dumps(copy.get("buyer") or {}, ensure_ascii=False),
-                        json.dumps(copy.get("attendees") or [], ensure_ascii=False),
-                        str(copy.get("method_key", "")),
-                        str(copy.get("method", "")),
-                        str(copy.get("payment_kind", "")),
-                        str(copy.get("payment_code", "")),
-                        str(copy.get("deeplink", "")),
-                        json.dumps(copy.get("items") or [], ensure_ascii=False),
-                        json.dumps(copy.get("addons") or [], ensure_ascii=False),
-                        json.dumps(copy.get("merch_items") or [], ensure_ascii=False),
-                        json.dumps(copy["shipping_address"], ensure_ascii=False)
-                        if copy.get("shipping_address") is not None
-                        else None,
-                        json.dumps(copy.get("totals") or {}, ensure_ascii=False),
-                        str(copy.get("viz_href", "")),
-                    ),
-                )
+            if conn is not None:
+                self._upsert_with_conn(conn, owner, copy)
+            else:
+                with transaction(self.db_path) as tx_conn:
+                    self._upsert_with_conn(tx_conn, owner, copy)
             return dict(copy)
         with self._guard:
             bucket = self._orders.setdefault(owner, [])
@@ -568,6 +574,49 @@ class OrderStore:
             bucket.insert(0, copy)
             del bucket[50:]
             return dict(copy)
+
+    def finalize_paid_order(
+        self,
+        owner: str,
+        order: dict[str, Any],
+        *,
+        sold_entries: Sequence[tuple[str, str, str]] = (),
+        sold_store: SoldSeatStore | None = None,
+    ) -> dict[str, Any]:
+        """Tandai kursi terjual dan simpan pesanan berstatus PAID dalam SATU transaksi SQLite atomik.
+
+        Idempoten berdasarkan `order['code']`: bila pesanan sudah berstatus PAID untuk pemilik yang sama
+        (misalnya klik ganda atau retry webhook), kembalikan pesanan PAID yang sudah tersimpan tanpa
+        melempar SeatAlreadySoldError.
+        """
+        copy = dict(order)
+        copy["status"] = "PAID"
+        order_code = str(copy.get("code") or "")
+        paid_at = str(copy.get("paid_at") or copy.get("created_at") or "")
+        entries = list(sold_entries)
+
+        if self.db_path and (sold_store is None or sold_store.db_path == self.db_path):
+            seats = sold_store if sold_store is not None else SoldSeatStore(self.db_path)
+            with transaction(self.db_path) as conn:
+                existing = conn.execute(
+                    "SELECT * FROM orders WHERE code = ?",
+                    (order_code,),
+                ).fetchone()
+                if existing is not None and str(existing["status"]) == "PAID":
+                    if str(existing["owner_key"]) != owner:
+                        raise ValueError("Kode pesanan sudah digunakan oleh akun lain.")
+                    return self._row_to_order(existing)
+                if entries:
+                    seats.mark_sold_many(entries, order_code, owner, paid_at, conn=conn)
+                self._upsert_with_conn(conn, owner, copy)
+            return dict(copy)
+
+        existing_mem = self.find(owner, order_code)
+        if existing_mem is not None and existing_mem.get("status") == "PAID":
+            return existing_mem
+        if entries and sold_store is not None:
+            sold_store.mark_sold_many(entries, order_code, owner, paid_at)
+        return self.upsert(owner, copy)
 
     def list_for(self, owner: str) -> list[dict[str, Any]]:
         now_ts = time.time()

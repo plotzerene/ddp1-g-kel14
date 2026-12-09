@@ -935,6 +935,7 @@ def pay():
         "viz_href": _stepper_viz_href(items),
     }
     owner_key = active_order_owner()
+    sold_entries: list[tuple[str, str, str]] = []
     if checkout_mode != "merch" and items:
         locks = current_app.config.get("SEAT_LOCKS")
         seat_owner = session.get(SEAT_OWNER_KEY)
@@ -948,12 +949,16 @@ def pay():
                         status=409,
                     )
         sold_entries = [(_screening_key_for_item(item), item.venue_id, item.seat_id) for item in items]
-        try:
-            _sold_seats().mark_sold_many(sold_entries, order_code, owner_key, paid_at)
-        except SeatAlreadySoldError as exc:
-            return _render_checkout(values, {"method": str(exc)}, status=409)
+    try:
+        get_order_store().finalize_paid_order(
+            owner_key,
+            order,
+            sold_entries=sold_entries,
+            sold_store=_sold_seats(),
+        )
+    except SeatAlreadySoldError as exc:
+        return _render_checkout(values, {"method": str(exc)}, status=409)
     session[ORDER_SESSION_KEY] = order_code
-    get_order_store().upsert(owner_key, order)
     if checkout_mode == "merch":
         merch_cart.clear()
     else:
