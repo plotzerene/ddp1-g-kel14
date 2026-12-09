@@ -10,7 +10,12 @@
   var addressForm = document.getElementById('new-address-form');
   var addressError = document.getElementById('address-form-error');
 
-  function showAddressError(msg) {
+  function showAddressError(msg, focusEl) {
+    if (addressForm) {
+      addressForm.querySelectorAll('[aria-invalid="true"]').forEach(function (el) {
+        el.removeAttribute('aria-invalid');
+      });
+    }
     if (!addressError) return;
     if (!msg) {
       addressError.textContent = '';
@@ -19,6 +24,13 @@
     }
     addressError.textContent = msg;
     addressError.hidden = false;
+    if (focusEl && typeof focusEl.focus === 'function') {
+      focusEl.setAttribute('aria-invalid', 'true');
+      focusEl.focus();
+    }
+    if (typeof addressError.scrollIntoView === 'function') {
+      addressError.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function activateTab(tabName) {
@@ -147,10 +159,37 @@
   });
 
   if (addressForm) {
+    addressForm.addEventListener('input', function () {
+      showAddressError('');
+    });
+
     addressForm.addEventListener('submit', async function (event) {
       event.preventDefault();
       showAddressError('');
+
+      var streetInput = addressForm.querySelector('#addr-street');
+      var cityInput = addressForm.querySelector('#addr-city');
+      var submitBtn = addressForm.querySelector('button[type="submit"]');
       var fd = new FormData(addressForm);
+      var streetVal = String(fd.get('street') || '').trim();
+      var cityVal = String(fd.get('city') || '').trim();
+
+      if (streetVal.length < 5) {
+        showAddressError('Alamat lengkap minimal 5 karakter.', streetInput);
+        return;
+      }
+      if (cityVal.length < 3) {
+        showAddressError('Kota & kode pos minimal 3 karakter.', cityInput);
+        return;
+      }
+
+      var origLabel = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Menyimpan...';
+      }
+
+      var redirected = false;
       try {
         var res = await fetch('/checkout/api/addresses', {
           method: 'POST',
@@ -160,12 +199,13 @@
             label: fd.get('label'),
             recipient: fd.get('recipient'),
             phone: fd.get('phone'),
-            street: fd.get('street'),
-            city: fd.get('city'),
+            street: streetVal,
+            city: cityVal,
             make_default: Boolean(fd.get('make_default'))
           })
         });
         if (res.ok) {
+          redirected = true;
           window.location.href = '/profile?tab=addresses';
           return;
         }
@@ -176,6 +216,11 @@
         );
       } catch (_) {
         showAddressError('Koneksi terputus. Coba simpan alamat lagi.');
+      } finally {
+        if (!redirected && submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
     });
   }
