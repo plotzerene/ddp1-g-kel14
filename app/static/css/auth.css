@@ -16,7 +16,8 @@
   color: #FFFFFF;
 }
 
-[data-auth-guest][hidden] {
+[data-auth-guest][hidden],
+[data-auth-member][hidden] {
   display: none !important;
 }
 

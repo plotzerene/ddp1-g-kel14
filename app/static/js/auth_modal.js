@@ -145,14 +145,33 @@
     var promoBanner = document.getElementById("promo-mahasiswa");
     if (promoBanner) promoBanner.hidden = Boolean(state.is_ui_student);
 
+    function computeInitials(name) {
+      var trimmed = String(name || "").trim();
+      if (!trimmed) return "U";
+      var parts = trimmed.split(/\s+/);
+      var raw = parts.length > 1 ? (parts[0].charAt(0) + parts[1].charAt(0)) : trimmed.slice(0, 2);
+      return raw.toUpperCase();
+    }
+
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-guest]"), function (el) {
       el.hidden = state.authenticated;
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-member]"), function (el) {
       el.hidden = !state.authenticated;
-      var nameEl = el.querySelector("[data-auth-member-name]");
-      if (nameEl) nameEl.textContent = state.name || "Member";
+      var initials = computeInitials(state.name);
+      Array.prototype.forEach.call(el.querySelectorAll("[data-auth-member-name]"), function (nameEl) {
+        nameEl.textContent = state.name || "Member";
+      });
+      Array.prototype.forEach.call(el.querySelectorAll(".focus-user-pill__avatar, .auth-member-avatar"), function (avEl) {
+        avEl.textContent = initials;
+      });
     });
+    if (!state.authenticated) {
+      var popoverMenu = document.getElementById("profile-popover-menu");
+      if (popoverMenu) popoverMenu.hidden = true;
+      var popoverTrig = document.getElementById("profile-popover-trigger");
+      if (popoverTrig) popoverTrig.setAttribute("aria-expanded", "false");
+    }
   }
 
   async function postJson(url, payload) {
@@ -327,6 +346,10 @@
     var logoutBtn = event.target.closest("[data-auth-logout]");
     if (logoutBtn) {
       event.preventDefault();
+      var openPopover = document.getElementById("profile-popover-menu");
+      if (openPopover) openPopover.hidden = true;
+      var openTrig = document.getElementById("profile-popover-trigger");
+      if (openTrig) openTrig.setAttribute("aria-expanded", "false");
       await postJson("/auth/logout", {});
       setDatasetUser(null);
       writePending(null);

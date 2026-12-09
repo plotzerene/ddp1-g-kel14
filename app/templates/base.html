@@ -98,8 +98,12 @@
       <div class="focus-stepper">{{ stepper_nav }}</div>
       <div class="header-actions focus-actions">
         {% block header_right %}{% endblock %}
-        <div class="auth-profile-wrap">
-          {% include "components/profile_menu.html" %}
+        <div class="nav-auth-group">
+          <button type="button" class="btn auth-entry nav-auth-btn" data-auth-open="login" data-auth-guest {% if is_authenticated %}hidden{% endif %}>Masuk</button>
+          <button type="button" class="btn auth-entry nav-auth-btn nav-auth-btn--register" data-auth-open="register" data-auth-guest {% if is_authenticated %}hidden{% endif %}>Daftar</button>
+          <div class="auth-profile-wrap" data-auth-member {% if not is_authenticated %}hidden{% endif %}>
+            {% include "components/profile_menu.html" %}
+          </div>
         </div>
         {% include "_theme_toggle.html" %}
       </div>

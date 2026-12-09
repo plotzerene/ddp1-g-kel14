@@ -139,6 +139,32 @@ class VisualRulesTests(unittest.TestCase):
         self.assertIn("checkout.setAttribute('aria-disabled', String(!hasCart));", viz_js)
         self.assertIn("async function selectRecommended()", viz_js)
 
+    def test_visualizer_header_shows_login_register_for_guest_and_member_logout_when_authenticated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = create_app({"TESTING": True, "DATABASE_PATH": os.path.join(tmp, "viz_auth.db")})
+            client = app.test_client()
+
+            guest_html = client.get("/visualizer/studio/xxi-regular").get_data(as_text=True)
+            header = guest_html.split("<header", 1)[1].split("</header>", 1)[0]
+            self.assertIn('data-auth-open="login" data-auth-guest >Masuk</button>', header)
+            self.assertIn('data-auth-open="register" data-auth-guest >Daftar</button>', header)
+            self.assertIn('class="auth-profile-wrap" data-auth-member hidden', header)
+
+            login_as(client, "nonton@gmail.com")
+            auth_html = client.get("/visualizer/studio/xxi-regular").get_data(as_text=True)
+            auth_header = auth_html.split("<header", 1)[1].split("</header>", 1)[0]
+            self.assertIn('data-auth-open="login" data-auth-guest hidden>Masuk</button>', auth_header)
+            self.assertIn('class="auth-profile-wrap" data-auth-member >', auth_header)
+            self.assertIn("Nonton", auth_header)
+            self.assertIn("data-auth-logout", auth_header)
+
+            out = client.post("/auth/logout", json={})
+            self.assertEqual(out.status_code, 200)
+            after_html = client.get("/visualizer/studio/xxi-regular").get_data(as_text=True)
+            after_header = after_html.split("<header", 1)[1].split("</header>", 1)[0]
+            self.assertIn('class="auth-profile-wrap" data-auth-member hidden', after_header)
+            self.assertIn('data-auth-open="login" data-auth-guest >Masuk</button>', after_header)
+
 
 @unittest.skipUnless(shutil.which("node"), "node tidak terpasang")
 class GlobeProjectionTests(unittest.TestCase):
