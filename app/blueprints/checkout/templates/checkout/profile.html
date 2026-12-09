@@ -263,9 +263,12 @@
           </div>
           <p class="address-card__recipient">{{ addr.recipient }}{% if addr.phone %} &middot; {{ addr.phone }}{% endif %}</p>
           <p class="address-card__street">{{ addr.street }}, {{ addr.city }}</p>
-          {% if not addr.is_default %}
-          <button type="button" class="btn btn--secondary btn--sm" data-set-default-addr="{{ addr.id }}">Jadikan Utama</button>
-          {% endif %}
+          <div class="address-card__actions" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+            {% if not addr.is_default %}
+            <button type="button" class="btn btn--secondary btn--sm" data-set-default-addr="{{ addr.id }}">Jadikan Utama</button>
+            {% endif %}
+            <button type="button" class="btn btn--outline-danger btn--sm" data-delete-addr="{{ addr.id }}" data-delete-addr-label="{{ addr.label }}" aria-label="Hapus alamat {{ addr.label }}">Hapus</button>
+          </div>
         </article>
         {% endfor %}
         {% else %}

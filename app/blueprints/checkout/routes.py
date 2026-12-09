@@ -637,6 +637,16 @@ def api_addresses_default():
     return jsonify(ok=True, addresses=book.list(), active=book.active())
 
 
+@checkout_bp.post("/checkout/api/addresses/delete")
+def api_addresses_delete():
+    data = request.get_json(silent=True) or dict(request.form)
+    addr_id = str(data.get("address_id") or "").strip()
+    book = AddressBook()
+    if not book.delete(addr_id):
+        return jsonify(ok=False, error="Alamat tidak ditemukan."), 404
+    return jsonify(ok=True, addresses=book.list(), active=book.active())
+
+
 @checkout_bp.post("/checkout/remove/<int:index>")
 def remove(index: int):
     cart_store = Cart()

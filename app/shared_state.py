@@ -1138,6 +1138,60 @@ class AddressBook:
             self._store.modified = True  # type: ignore[attr-defined]
         return True
 
+    def delete(self, addr_id: str) -> bool:
+        clean_id = str(addr_id or "").strip()
+        if not clean_id:
+            return False
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                row = conn.execute(
+                    "SELECT is_default FROM user_addresses WHERE owner_key = ? AND id = ?",
+                    (owner, clean_id),
+                ).fetchone()
+                if row is None:
+                    return False
+                was_default = bool(row["is_default"])
+                conn.execute(
+                    "DELETE FROM user_addresses WHERE owner_key = ? AND id = ?",
+                    (owner, clean_id),
+                )
+                next_default_id = ""
+                if was_default:
+                    nxt = conn.execute(
+                        "SELECT id FROM user_addresses WHERE owner_key = ? ORDER BY created_at ASC LIMIT 1",
+                        (owner,),
+                    ).fetchone()
+                    if nxt is not None:
+                        next_default_id = str(nxt["id"])
+                        conn.execute(
+                            "UPDATE user_addresses SET is_default = 1 WHERE owner_key = ? AND id = ?",
+                            (owner, next_default_id),
+                        )
+            if was_default or str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or "") == clean_id:
+                if next_default_id:
+                    self._store[ADDRESS_DEFAULT_SESSION_KEY] = next_default_id
+                else:
+                    self._store.pop(ADDRESS_DEFAULT_SESSION_KEY, None)
+                if hasattr(self._store, "modified"):
+                    self._store.modified = True  # type: ignore[attr-defined]
+            return True
+
+        custom = self._store.get(ADDRESS_SESSION_KEY, [])
+        custom_list = [dict(a) for a in custom if isinstance(a, dict)] if isinstance(custom, list) else []
+        remaining = [a for a in custom_list if a.get("id") != clean_id]
+        if len(remaining) == len(custom_list):
+            return False
+        self._store[ADDRESS_SESSION_KEY] = remaining
+        if str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or "") == clean_id:
+            if remaining:
+                self._store[ADDRESS_DEFAULT_SESSION_KEY] = remaining[0]["id"]
+            else:
+                self._store.pop(ADDRESS_DEFAULT_SESSION_KEY, None)
+        if hasattr(self._store, "modified"):
+            self._store.modified = True  # type: ignore[attr-defined]
+        return True
+
     def add(
         self,
         *,

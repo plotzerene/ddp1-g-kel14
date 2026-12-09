@@ -31,6 +31,7 @@ RATE_LIMIT_RULES: dict[tuple[str, str], tuple[int, int]] = {
     ("POST", "/checkout/pay"): (15, 300),
     ("POST", "/visualizer/api/cart"): (30, 60),
     ("POST", "/checkout/api/addresses"): (15, 300),
+    ("POST", "/checkout/api/addresses/delete"): (20, 300),
     ("POST", "/qris/api/convert"): (30, 60),
     ("GET", "heatmap"): (30, 60),
 }

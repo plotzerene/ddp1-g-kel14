@@ -218,6 +218,70 @@ class ServerSidePricingAndTtlTests(unittest.TestCase):
         self.assertEqual(paid["status"], "PAID")
         self.assertEqual(paid["shipping_address"]["street"], "Jalan Raya Kukusan No 29")
 
+    def test_delete_shipping_address_promotes_default_isolates_owners_and_reblocks_merch(self):
+        c1 = self.app.test_client()
+        c2 = self.app.test_client()
+        login_as(c1, "addr.owner@gmail.com")
+        login_as(c2, "addr.other@gmail.com")
+
+        # Add two addresses for c1: first is default, second is non-default.
+        r1 = c1.post(
+            "/checkout/api/addresses",
+            json={
+                "tag": "Kos",
+                "label": "Kosan Pertama",
+                "street": "Jalan Raya Kukusan No 1",
+                "city": "Depok 16424",
+                "make_default": True,
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        id1 = r1.get_json()["address"]["id"]
+
+        r2 = c1.post(
+            "/checkout/api/addresses",
+            json={
+                "tag": "Rumah",
+                "label": "Rumah Kedua",
+                "street": "Jalan Margonda Raya No 2",
+                "city": "Depok 16424",
+                "make_default": False,
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        id2 = r2.get_json()["address"]["id"]
+
+        # Profile renders delete buttons for saved addresses.
+        prof_html = c1.get("/profile?tab=addresses").get_data(as_text=True)
+        self.assertIn(f'data-delete-addr="{id1}"', prof_html)
+        self.assertIn(f'data-delete-addr="{id2}"', prof_html)
+
+        # Another user cannot delete c1's address (404 + untouched).
+        hijack = c2.post("/checkout/api/addresses/delete", json={"address_id": id1})
+        self.assertEqual(hijack.status_code, 404)
+
+        # Deleting the default address promotes the remaining address to default.
+        del1 = c1.post("/checkout/api/addresses/delete", json={"address_id": id1})
+        self.assertEqual(del1.status_code, 200)
+        del1_json = del1.get_json()
+        self.assertEqual(len(del1_json["addresses"]), 1)
+        self.assertEqual(del1_json["active"]["id"], id2)
+        self.assertTrue(del1_json["addresses"][0]["is_default"])
+
+        # Deleting the last address leaves none and re-blocks merch checkout.
+        del2 = c1.post("/checkout/api/addresses/delete", json={"address_id": id2})
+        self.assertEqual(del2.status_code, 200)
+        self.assertEqual(del2.get_json()["addresses"], [])
+        self.assertIsNone(del2.get_json()["active"])
+
+        # Deleting again returns 404.
+        self.assertEqual(c1.post("/checkout/api/addresses/delete", json={"address_id": id2}).status_code, 404)
+
+        self.assertEqual(c1.post("/api/merch-cart/add", json={"item_id": "xxi-tumbler-750", "delta": 1}).status_code, 200)
+        blocked = c1.post("/checkout/pending", json={"mode": "merch", "method": "qris"})
+        self.assertEqual(blocked.status_code, 400)
+        self.assertTrue(blocked.get_json().get("requires_address"))
+
 
 class SecurityHardeningTests(unittest.TestCase):
     def setUp(self):

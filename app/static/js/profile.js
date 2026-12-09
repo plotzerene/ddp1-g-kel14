@@ -155,6 +155,27 @@
         body: JSON.stringify({ address_id: defBtn.getAttribute('data-set-default-addr') })
       });
       window.location.href = '/profile?tab=addresses';
+      return;
+    }
+
+    var delBtn = event.target.closest('[data-delete-addr]');
+    if (delBtn) {
+      var addrId = delBtn.getAttribute('data-delete-addr') || '';
+      var addrLabel = delBtn.getAttribute('data-delete-addr-label') || 'alamat ini';
+      if (!addrId || !window.confirm('Hapus "' + addrLabel + '" dari Buku Alamat Pengiriman?')) return;
+      delBtn.disabled = true;
+      try {
+        var delRes = await fetch('/checkout/api/addresses/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ address_id: addrId })
+        });
+        if (delRes.ok) {
+          window.location.href = '/profile?tab=addresses';
+          return;
+        }
+      } catch (_) {}
+      delBtn.disabled = false;
     }
   });
 
