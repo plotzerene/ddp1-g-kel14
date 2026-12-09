@@ -4118,11 +4118,13 @@ html[data-theme="dark"] .theater-insight__grade { color: var(--score-border, #22
   color: var(--fc-text-muted);
 }
 
-/* Tombol Lanjut ke Checkout tetap bisa diklik saat belum ada kursi (JS menampilkan toast validasi) */
+/* Tombol Lanjut ke Checkout nonaktif & tidak dapat diklik sebelum pengguna memfinalisasi pilihan kursi */
 #btn-checkout[aria-disabled="true"] {
-  pointer-events: auto;
-  cursor: pointer;
-  opacity: 0.6;
+  pointer-events: none;
+  cursor: not-allowed;
+  opacity: 0.45;
+  filter: grayscale(0.25);
+  box-shadow: none;
 }
 
 

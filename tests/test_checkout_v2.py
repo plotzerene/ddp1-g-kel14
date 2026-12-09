@@ -127,6 +127,18 @@ class VisualRulesTests(unittest.TestCase):
         css = read("app/static/css/checkout.css")
         self.assertIn("min-height: 52px;", css.split(".pay-submit {", 1)[1].split("}", 1)[0])
 
+    def test_visualizer_checkout_cta_is_disabled_until_seat_finalized(self):
+        html = create_app().test_client().get("/visualizer/studio/xxi-regular").get_data(as_text=True)
+        self.assertIn('id="btn-checkout" href="/checkout/" aria-disabled="true" tabindex="-1"', html)
+        viz_css = read("app/static/css/visualizer.css")
+        disabled_rule = viz_css.split('#btn-checkout[aria-disabled="true"] {', 1)[1].split("}", 1)[0]
+        self.assertIn("pointer-events: none;", disabled_rule)
+        self.assertIn("cursor: not-allowed;", disabled_rule)
+        viz_js = read("app/static/js/visualizer_app.js")
+        self.assertNotIn("canAutoAdd", viz_js)
+        self.assertIn("checkout.setAttribute('aria-disabled', String(!hasCart));", viz_js)
+        self.assertIn("async function selectRecommended()", viz_js)
+
 
 @unittest.skipUnless(shutil.which("node"), "node tidak terpasang")
 class GlobeProjectionTests(unittest.TestCase):
