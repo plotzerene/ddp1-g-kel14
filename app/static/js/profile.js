@@ -8,6 +8,18 @@
   var qrisClose = document.getElementById('profile-qris-close');
   var addressModal = document.getElementById('address-sheet-modal');
   var addressForm = document.getElementById('new-address-form');
+  var addressError = document.getElementById('address-form-error');
+
+  function showAddressError(msg) {
+    if (!addressError) return;
+    if (!msg) {
+      addressError.textContent = '';
+      addressError.hidden = true;
+      return;
+    }
+    addressError.textContent = msg;
+    addressError.hidden = false;
+  }
 
   function activateTab(tabName) {
     tabs.forEach(function (tab) {
@@ -113,10 +125,12 @@
     }
 
     if (event.target.closest('#open-address-sheet-btn') && addressModal) {
+      showAddressError('');
       addressModal.hidden = false;
       return;
     }
     if (event.target.closest('[data-address-close]') && addressModal) {
+      showAddressError('');
       addressModal.hidden = true;
       return;
     }
@@ -135,21 +149,34 @@
   if (addressForm) {
     addressForm.addEventListener('submit', async function (event) {
       event.preventDefault();
+      showAddressError('');
       var fd = new FormData(addressForm);
-      var res = await fetch('/checkout/api/addresses', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          tag: fd.get('tag'),
-          label: fd.get('label'),
-          recipient: fd.get('recipient'),
-          phone: fd.get('phone'),
-          street: fd.get('street'),
-          city: fd.get('city'),
-          make_default: Boolean(fd.get('make_default'))
-        })
-      });
-      if (res.ok) window.location.href = '/profile?tab=addresses';
+      try {
+        var res = await fetch('/checkout/api/addresses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            tag: fd.get('tag'),
+            label: fd.get('label'),
+            recipient: fd.get('recipient'),
+            phone: fd.get('phone'),
+            street: fd.get('street'),
+            city: fd.get('city'),
+            make_default: Boolean(fd.get('make_default'))
+          })
+        });
+        if (res.ok) {
+          window.location.href = '/profile?tab=addresses';
+          return;
+        }
+        var data = {};
+        try { data = await res.json(); } catch (_) {}
+        showAddressError(
+          (data && (data.error || data.message)) || 'Gagal menyimpan alamat. Periksa kembali isian Anda.'
+        );
+      } catch (_) {
+        showAddressError('Koneksi terputus. Coba simpan alamat lagi.');
+      }
     });
   }
 

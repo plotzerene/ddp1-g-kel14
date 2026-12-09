@@ -174,6 +174,15 @@
     }
   }
 
+  function syncCsrfToken(token) {
+    if (!token || typeof token !== "string") return;
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) meta.setAttribute("content", token);
+    document.querySelectorAll('input[name="csrf_token"]').forEach(function (inp) {
+      inp.value = token;
+    });
+  }
+
   async function postJson(url, payload) {
     var response = await fetch(url, {
       method: "POST",
@@ -182,6 +191,9 @@
     });
     var data = {};
     try { data = await response.json(); } catch (e) { data = {}; }
+    if (data && typeof data.csrf_token === "string" && data.csrf_token) {
+      syncCsrfToken(data.csrf_token);
+    }
     return { ok: response.ok, status: response.status, data: data };
   }
 
@@ -320,6 +332,10 @@
           window.location.href = "/home";
         }
       }, 420);
+      return;
+    }
+    if (window.location.pathname.indexOf("/profile") === 0 || window.location.pathname.indexOf("/pesanan") === 0) {
+      window.location.reload();
       return;
     }
     window.setTimeout(close, 500);

@@ -17,7 +17,7 @@ from engines.auth_engine import AuthError, AuthManager, EmailTakenError
 
 from ...db import resolve_db_path
 from ...mailer import send_password_reset_email
-from ...security import CSRF_SESSION_KEY
+from ...security import CSRF_SESSION_KEY, get_csrf_token
 from ...shared_state import AUTH_SESSION_KEY, ORDER_OWNER_KEY, migrate_guest_state, set_current_user
 
 auth_bp = Blueprint("auth", __name__)
@@ -79,6 +79,7 @@ def _clear_auth_session() -> None:
         GOOGLE_NONCE_KEY,
         GOOGLE_NEXT_KEY,
         GOOGLE_LOGIN_TS_KEY,
+        CSRF_SESSION_KEY,
     ):
         session.pop(key, None)
 
@@ -116,8 +117,10 @@ def _set_session_user(
         except Exception:
             pass
 
-    # Rotasi token CSRF saat status autentikasi berubah (mitigasi session fixation).
+    # Rotasi token CSRF saat status autentikasi berubah (mitigasi session fixation)
+    # dan langsung buat token baru agar AJAX client bisa menyinkronkannya tanpa reload.
     session.pop(CSRF_SESSION_KEY, None)
+    get_csrf_token()
 
     set_current_user(user_dict)
     session[AUTH_SESSION_KEY] = user_dict
@@ -171,7 +174,12 @@ def register():
     )
     session.pop("sso_authenticated", None)
     session.pop("google_authenticated", None)
-    return jsonify({"status": "success", "message": "Registrasi berhasil!", "user": _user_payload(user)}), 200
+    return jsonify({
+        "status": "success",
+        "message": "Registrasi berhasil!",
+        "user": _user_payload(user),
+        "csrf_token": get_csrf_token(),
+    }), 200
 
 
 @auth_bp.route("/login", methods=["POST"])
@@ -201,7 +209,12 @@ def login():
     )
     session.pop("sso_authenticated", None)
     session.pop("google_authenticated", None)
-    return jsonify({"status": "success", "message": "Login berhasil!", "user": _user_payload(user)}), 200
+    return jsonify({
+        "status": "success",
+        "message": "Login berhasil!",
+        "user": _user_payload(user),
+        "csrf_token": get_csrf_token(),
+    }), 200
 
 
 # --------------------------------------------------------------------------- #
@@ -510,7 +523,11 @@ def logout():
     _clear_auth_session()
 
     if request.is_json or request.headers.get("Accept") == "application/json":
-        return jsonify({"status": "success", "message": "Logout berhasil."}), 200
+        return jsonify({
+            "status": "success",
+            "message": "Logout berhasil.",
+            "csrf_token": get_csrf_token(),
+        }), 200
     if was_sso and request.args.get("cas") in ("1", "true", "yes"):
         return redirect(cas_sso.logout_url(url_for("landing.index", _external=True)))
     return redirect(url_for("landing.index"))

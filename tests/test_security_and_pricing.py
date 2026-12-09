@@ -325,6 +325,82 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertNotIn("Hacker", ticket_html)
         self.assertNotIn("spoof@evil.test", ticket_html)
 
+    def test_ajax_auth_rotates_and_returns_fresh_csrf_for_subsequent_posts(self):
+        app = self._secure_app(CSRF_ENABLED=True, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+
+        home_html = client.get("/home").get_data(as_text=True)
+        old_token = re.search(r'<meta name="csrf-token" content="([^"]+)"', home_html).group(1)
+
+        # 1. AJAX register rotates CSRF and returns the new token in JSON.
+        reg = client.post(
+            "/auth/register",
+            json={"email": "csrf.sync@gmail.com", "password": "password123", "full_name": "Csrf Sync"},
+            headers={"X-CSRF-Token": old_token},
+        )
+        self.assertEqual(reg.status_code, 200)
+        reg_token = reg.get_json().get("csrf_token")
+        self.assertTrue(reg_token)
+        self.assertNotEqual(reg_token, old_token)
+
+        # 2. Old token is rejected (session fixation protection intact).
+        stale = client.post(
+            "/checkout/api/addresses",
+            json={"street": "Jalan Raya Kukusan 29", "city": "Depok"},
+            headers={"X-CSRF-Token": old_token},
+        )
+        self.assertEqual(stale.status_code, 403)
+
+        # 3. Short/null address fails with clear 400; valid address immediately succeeds with rotated token.
+        bad_addr = client.post(
+            "/checkout/api/addresses",
+            json={"street": None, "city": "UI"},
+            headers={"X-CSRF-Token": reg_token},
+        )
+        self.assertEqual(bad_addr.status_code, 400)
+        self.assertIn("minimal 5 karakter", bad_addr.get_json()["error"])
+
+        ok_addr = client.post(
+            "/checkout/api/addresses",
+            json={"tag": "Kos", "label": "Kosan UI", "street": "Jalan Raya Kukusan 29", "city": "Depok"},
+            headers={"X-CSRF-Token": reg_token},
+        )
+        self.assertEqual(ok_addr.status_code, 200)
+        self.assertTrue(ok_addr.get_json()["ok"])
+
+        # 4. Profile page renders minlength attributes and inline error slot.
+        prof_html = client.get("/profile?tab=addresses").get_data(as_text=True)
+        self.assertIn('id="addr-street"', prof_html)
+        self.assertIn('minlength="5"', prof_html)
+        self.assertIn('minlength="3"', prof_html)
+        self.assertIn('id="address-form-error"', prof_html)
+
+        # 5. AJAX logout rotates CSRF and returns a fresh token so login works right away.
+        logout = client.post("/auth/logout", json={}, headers={"X-CSRF-Token": reg_token})
+        self.assertEqual(logout.status_code, 200)
+        logout_token = logout.get_json().get("csrf_token")
+        self.assertTrue(logout_token)
+        self.assertNotEqual(logout_token, reg_token)
+
+        login = client.post(
+            "/auth/login",
+            json={"email": "csrf.sync@gmail.com", "password": "password123"},
+            headers={"X-CSRF-Token": logout_token},
+        )
+        self.assertEqual(login.status_code, 200)
+        login_token = login.get_json().get("csrf_token")
+        self.assertTrue(login_token)
+        self.assertNotEqual(login_token, logout_token)
+
+        # 6. Subsequent cart POST (as done by auth_modal.js after modal login) succeeds immediately!
+        seat = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+        add_cart = client.post(
+            "/visualizer/api/cart",
+            json={"venue_id": "xxi-regular", "seat_id": seat.seat_id},
+            headers={"X-CSRF-Token": login_token},
+        )
+        self.assertEqual(add_cart.status_code, 201)
+
 
 if __name__ == "__main__":
     unittest.main()

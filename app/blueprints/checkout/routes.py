@@ -600,15 +600,18 @@ def api_addons():
 @checkout_bp.post("/checkout/api/addresses")
 def api_addresses_add():
     data = request.get_json(silent=True) or dict(request.form)
-    street = str(data.get("street", "")).strip()
-    city = str(data.get("city", "")).strip()
+    street = str(data.get("street") or "").strip()
+    city = str(data.get("city") or "").strip()
     if len(street) < 5 or len(city) < 3:
-        return jsonify(ok=False, error="Alamat lengkap dan kota wajib diisi."), 400
+        return jsonify(
+            ok=False,
+            error="Alamat lengkap minimal 5 karakter dan kota minimal 3 karakter.",
+        ), 400
     book = AddressBook()
     user = current_user() or {}
     entry = book.add(
-        tag=str(data.get("tag", "Rumah")),
-        label=str(data.get("label", "")),
+        tag=str(data.get("tag") or "Rumah"),
+        label=str(data.get("label") or ""),
         recipient=str(data.get("recipient") or user.get("name") or "Penerima"),
         phone=str(data.get("phone") or ""),
         street=street,

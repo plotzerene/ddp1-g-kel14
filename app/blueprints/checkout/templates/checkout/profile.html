@@ -363,16 +363,17 @@
       </div>
       <div class="auth-field">
         <label for="addr-street">Alamat Lengkap &amp; Patokan</label>
-        <input id="addr-street" name="street" class="input" type="text" placeholder="Jalan Raya Kukusan No. 29, Beji" required>
+        <input id="addr-street" name="street" class="input" type="text" minlength="5" placeholder="Jalan Raya Kukusan No. 29, Beji" required>
       </div>
       <div class="auth-field">
         <label for="addr-city">Kota &amp; Kode Pos</label>
-        <input id="addr-city" name="city" class="input" type="text" placeholder="Kota Depok, Jawa Barat - 16424" required>
+        <input id="addr-city" name="city" class="input" type="text" minlength="3" placeholder="Kota Depok, Jawa Barat - 16424" required>
       </div>
       <label class="auth-check">
         <input type="checkbox" name="make_default" checked>
         <span>Jadikan sebagai alamat utama</span>
       </label>
+      <p class="auth-feedback is-error" id="address-form-error" role="alert" hidden></p>
       <button type="submit" class="auth-btn-primary">Simpan Alamat</button>
     </form>
   </div>
