@@ -1,12 +1,12 @@
-"""auth_engine.py: akun email + kata sandi, dan akun SSO UI lewat CAS 2.0 (lihat cas_sso.py).
+"""auth_engine.py: akun email + kata sandi, SSO UI (CAS 2.0), dan Google OAuth 2.0 / OIDC.
 
-Status pengguna SSO UI (`is_ui_student`, diskon 15%) hanya bisa didapat lewat `login_with_cas`,
+Status pengguna SSO UI (`is_ui_student`, diskon 15%) HANYA bisa didapat lewat `login_with_cas`,
 yaitu setelah tiket CAS divalidasi langsung oleh sso.ui.ac.id. Mengetik email `@ui.ac.id` saat
-registrasi biasa tidak diizinkan.
+registrasi biasa tidak diizinkan, dan login Google dengan email `@ui.ac.id` tetap tidak pernah
+mengaktifkan `is_ui_student` (namun aman ditautkan ke baris akun yang sama tanpa konflik).
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import secrets
@@ -33,6 +33,7 @@ class User:
     email: str
     name: str
     is_ui_student: bool = False
+    has_local_password: bool = True
 
 
 UI_EMAIL_DOMAIN = "@ui.ac.id"
@@ -66,7 +67,7 @@ class AuthManager:
             conn.close()
 
     def _init_db(self) -> None:
-        """Inisialisasi tabel users dan password_reset_tokens di SQLite."""
+        """Inisialisasi & migrasi ringan tabel users dan password_reset_tokens di SQLite."""
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -77,9 +78,25 @@ class AuthManager:
                     full_name TEXT NOT NULL,
                     npm TEXT,
                     is_ui_student BOOLEAN DEFAULT 0,
+                    google_sub TEXT,
+                    has_local_password BOOLEAN DEFAULT 1,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            cursor.execute("PRAGMA table_info(users)")
+            existing_cols = {row[1] for row in cursor.fetchall()}
+            if "google_sub" not in existing_cols:
+                cursor.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
+            if "has_local_password" not in existing_cols:
+                cursor.execute("ALTER TABLE users ADD COLUMN has_local_password BOOLEAN DEFAULT 1")
+                cursor.execute(
+                    "UPDATE users SET has_local_password = 0 "
+                    "WHERE is_ui_student = 1 OR LOWER(email) LIKE '%@google.auth'"
+                )
+            cursor.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub "
+                "ON users(google_sub) WHERE google_sub IS NOT NULL"
+            )
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS password_reset_tokens (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,6 +107,14 @@ class AuthManager:
                 )
             """)
             conn.commit()
+
+    def _row_has_local_password(self, row: sqlite3.Row) -> bool:
+        keys = set(row.keys())
+        if "has_local_password" in keys and row["has_local_password"] is not None:
+            return bool(row["has_local_password"])
+        email = str(row["email"] or "") if "email" in keys else ""
+        is_ui = bool(row["is_ui_student"]) if "is_ui_student" in keys else False
+        return not (is_ui or self.verify_sso_email(email) or self.verify_google_email(email))
 
     def register_user(self, email: str, password: str, name: str = "", npm: Optional[str] = None) -> User:
         clean_email = email.strip().lower()
@@ -115,8 +140,8 @@ class AuthManager:
 
             hashed_pwd = generate_password_hash(password)
             cursor.execute("""
-                INSERT INTO users (email, password_hash, full_name, npm, is_ui_student)
-                VALUES (?, ?, ?, ?, 0)
+                INSERT INTO users (email, password_hash, full_name, npm, is_ui_student, has_local_password)
+                VALUES (?, ?, ?, ?, 0, 1)
             """, (clean_email, hashed_pwd, clean_name, npm))
             conn.commit()
             user_id = cursor.lastrowid
@@ -126,6 +151,7 @@ class AuthManager:
             email=clean_email,
             name=clean_name,
             is_ui_student=False,
+            has_local_password=True,
         )
 
     def login_user(self, email: str, password: str) -> User:
@@ -136,7 +162,11 @@ class AuthManager:
             cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
             row = cursor.fetchone()
 
-            if not row or not check_password_hash(row["password_hash"], password):
+            if (
+                not row
+                or not self._row_has_local_password(row)
+                or not check_password_hash(row["password_hash"], password)
+            ):
                 raise AuthError("Email atau kata sandi salah.")
 
             return User(
@@ -144,6 +174,7 @@ class AuthManager:
                 email=row["email"],
                 name=row["full_name"],
                 is_ui_student=bool(row["is_ui_student"]),
+                has_local_password=True,
             )
 
     def verify_sso_email(self, email: str) -> bool:
@@ -160,40 +191,104 @@ class AuthManager:
         prefix, domain = clean_email.split("@")
         return bool(prefix) and domain == GOOGLE_EMAIL_DOMAIN.lstrip("@")
 
-    def login_with_google(self, google_sub: str) -> User:
-        """Masukkan pengguna yang identitas Google OIDC (`sub`)-nya SUDAH divalidasi.
+    def login_with_google(self, google_sub: str, email: str, name: str = "") -> User:
+        """Masukkan pengguna yang identitas Google OIDC (`sub`, `email` terverifikasi, `name`)-nya SUDAH divalidasi.
 
-        Minimalisasi data: semua atribut profil/email Google diabaikan; hanya hash stabil
-        dari `sub` yang dipakai sebagai pengenal lokal (bukan mahasiswa UI, tanpa kata sandi lokal).
+        Aturan bebas konflik:
+        - Pencarian utama memakai `google_sub` (ID stabil Google).
+        - Jika belum ditautkan, pencarian fallback memakai `LOWER(email)` sehingga akun `@ui.ac.id`
+          (Google Workspace UI) atau akun email lokal yang sudah ada langsung tertaut ke baris yang
+          sama tanpa bentrok UNIQUE email dan tanpa menghapus kata sandi lokal maupun status SSO DB.
+        - Jika email tersebut sudah tertaut ke `google_sub` lain, login ditolak untuk mencegah takeover.
+        - Sesi Google SELALU mengembalikan `is_ui_student=False`; diskon 15% UI hanya aktif lewat CAS SSO UI.
         """
         clean_sub = (google_sub or "").strip()
         if not re.fullmatch(r"[\x21-\x7E]{1,255}", clean_sub):
             raise AuthError("Identitas akun Google tidak valid.")
-        digest = hashlib.sha256(clean_sub.encode("utf-8")).hexdigest()
-        email = f"google-{digest[:16]}{GOOGLE_EMAIL_DOMAIN}"
-        display_name = f"Pengguna Google ({digest[:4].upper()})"
-        unusable_password = generate_password_hash(secrets.token_urlsafe(32))
+
+        clean_email = (email or "").strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", clean_email):
+            raise AuthError("Email akun Google tidak valid.")
+
+        clean_name = " ".join((name or "").split())[:80]
+        fallback_name = re.sub(r"[._-]+", " ", clean_email.split("@", 1)[0]).title() or "Pengguna Google"
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (email,))
+
+            # 1. Cari lewat subject ID stabil Google (`google_sub`).
+            cursor.execute("SELECT * FROM users WHERE google_sub = ?", (clean_sub,))
             row = cursor.fetchone()
+            if row is not None:
+                resolved_email = str(row["email"])
+                if clean_email != resolved_email.lower():
+                    cursor.execute(
+                        "SELECT id FROM users WHERE LOWER(email) = ? AND id != ?",
+                        (clean_email, row["id"]),
+                    )
+                    if cursor.fetchone() is None:
+                        resolved_email = clean_email
+                resolved_name = clean_name or str(row["full_name"] or "") or fallback_name
+                if resolved_email != row["email"] or resolved_name != row["full_name"]:
+                    cursor.execute(
+                        "UPDATE users SET email = ?, full_name = ? WHERE id = ?",
+                        (resolved_email, resolved_name, row["id"]),
+                    )
+                    conn.commit()
+                return User(
+                    user_id=row["id"],
+                    email=resolved_email,
+                    name=resolved_name,
+                    is_ui_student=False,
+                    has_local_password=self._row_has_local_password(row),
+                )
 
-            if row is None:
-                cursor.execute("""
-                    INSERT INTO users (email, password_hash, full_name, is_ui_student)
-                    VALUES (?, ?, ?, 0)
-                """, (email, unusable_password, display_name))
+            # 2. Belum ada `google_sub`: cek email yang sama (akun SSO UI `@ui.ac.id` atau akun lokal).
+            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
+            row = cursor.fetchone()
+            if row is not None:
+                existing_sub = row["google_sub"] if "google_sub" in row.keys() else None
+                if existing_sub and existing_sub != clean_sub:
+                    raise AuthError("Email ini sudah terhubung dengan akun Google lain.")
+                resolved_name = clean_name or str(row["full_name"] or "") or fallback_name
+                cursor.execute(
+                    "UPDATE users SET google_sub = ?, full_name = ? WHERE id = ?",
+                    (clean_sub, resolved_name, row["id"]),
+                )
                 conn.commit()
-                return User(user_id=cursor.lastrowid, email=email, name=display_name, is_ui_student=False)
+                return User(
+                    user_id=row["id"],
+                    email=row["email"],
+                    name=resolved_name,
+                    is_ui_student=False,
+                    has_local_password=self._row_has_local_password(row),
+                )
 
-            return User(user_id=row["id"], email=row["email"], name=row["full_name"], is_ui_student=False)
+            # 3. Akun Google baru (aman meski domainnya `@ui.ac.id`; tetap `is_ui_student = 0`).
+            resolved_name = clean_name or fallback_name
+            unusable_password = generate_password_hash(secrets.token_urlsafe(32))
+            cursor.execute(
+                """
+                INSERT INTO users (email, password_hash, full_name, is_ui_student, google_sub, has_local_password)
+                VALUES (?, ?, ?, 0, ?, 0)
+                """,
+                (clean_email, unusable_password, resolved_name, clean_sub),
+            )
+            conn.commit()
+            return User(
+                user_id=cursor.lastrowid,
+                email=clean_email,
+                name=resolved_name,
+                is_ui_student=False,
+                has_local_password=False,
+            )
 
     def login_with_cas(self, cas_username: str) -> User:
         """Masukkan pengguna yang tiket CAS-nya SUDAH divalidasi (lihat cas_sso.validate_ticket).
 
         Akun dikenali hanya dari username SSO UI (`<username>@ui.ac.id`). Semua atribut lain
-        dari CAS diabaikan. Akun SSO tidak memakai kata sandi lokal (hash acak yang tidak dipakai).
+        dari CAS diabaikan. Akun SSO tidak memakai kata sandi lokal (hash acak yang tidak dipakai),
+        namun tetap mempertahankan `google_sub` bila pengguna pernah masuk lewat Google Workspace UI.
         """
         username = (cas_username or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", username):
@@ -209,21 +304,33 @@ class AuthManager:
 
             if row is None:
                 cursor.execute("""
-                    INSERT INTO users (email, password_hash, full_name, is_ui_student)
-                    VALUES (?, ?, ?, 1)
+                    INSERT INTO users (email, password_hash, full_name, is_ui_student, has_local_password)
+                    VALUES (?, ?, ?, 1, 0)
                 """, (email, unusable_password, display_name))
                 conn.commit()
-                return User(user_id=cursor.lastrowid, email=email, name=display_name, is_ui_student=True)
+                return User(
+                    user_id=cursor.lastrowid,
+                    email=email,
+                    name=display_name,
+                    is_ui_student=True,
+                    has_local_password=False,
+                )
 
-            if not row["is_ui_student"]:
-                # Akun lama @ui.ac.id tanpa verifikasi CAS: hanguskan kata sandi lamanya.
+            if not row["is_ui_student"] or self._row_has_local_password(row):
+                # Akun lama @ui.ac.id atau akun Google Workspace UI: aktifkan status SSO UI & hanguskan sandi lokal.
                 cursor.execute(
-                    "UPDATE users SET is_ui_student = 1, password_hash = ? WHERE id = ?",
+                    "UPDATE users SET is_ui_student = 1, password_hash = ?, has_local_password = 0 WHERE id = ?",
                     (unusable_password, row["id"]),
                 )
                 conn.commit()
 
-            return User(user_id=row["id"], email=row["email"], name=row["full_name"], is_ui_student=True)
+            return User(
+                user_id=row["id"],
+                email=row["email"],
+                name=row["full_name"],
+                is_ui_student=True,
+                has_local_password=False,
+            )
 
     def apply_student_discount(self, price: int, is_ui_student: bool) -> int:
         if is_ui_student:
@@ -239,9 +346,12 @@ class AuthManager:
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
-            if not cursor.fetchone():
+            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
+            row = cursor.fetchone()
+            if not row:
                 raise AuthError("Email tidak terdaftar dalam sistem.")
+            if not self._row_has_local_password(row):
+                raise AuthError("Akun Google tidak memakai kata sandi lokal. Masuk lewat tombol Google.")
 
             token = secrets.token_urlsafe(32)
             expires_at = (datetime.now() + timedelta(minutes=15)).isoformat()
@@ -302,7 +412,7 @@ class AuthManager:
             is_ui = bool(row["is_ui_student"]) if "is_ui_student" in row_keys else False
             if is_ui or self.verify_sso_email(email):
                 raise AuthError("Akun SSO UI tidak memakai kata sandi lokal.")
-            if self.verify_google_email(email):
+            if self.verify_google_email(email) or not self._row_has_local_password(row):
                 raise AuthError("Akun Google tidak memakai kata sandi lokal.")
 
             pwd_col = "password_hash" if ("password_hash" in row_keys and row["password_hash"]) else (

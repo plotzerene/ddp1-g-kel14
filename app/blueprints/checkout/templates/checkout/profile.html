@@ -289,13 +289,14 @@
 
     <!-- Seksi Keamanan dengan Tombol Pop-out Modal -->
     <div class="checkout__section" style="margin-top: 24px;">
-      {% set is_google_account = user.email and user.email.endswith('@google.auth') %}
+      {% set has_local_pwd = user.has_local_password if user.has_local_password is defined else (not user.is_ui_student and not (user.email and user.email.endswith('@google.auth'))) %}
+      {% set is_google_only = not user.is_ui_student and not has_local_pwd %}
       <div class="checkout__section-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
           <h2>Keamanan &amp; Kata Sandi</h2>
           <p class="text-muted" style="margin-top: 4px; font-size: 0.9rem;">Kelola kata sandi akun Anda secara berkala untuk menjaga keamanan data.</p>
         </div>
-        {% if not user.is_ui_student and not is_google_account %}
+        {% if not user.is_ui_student and has_local_pwd %}
         <button type="button" class="btn btn--primary btn--sm" id="open-change-password-btn">
           Ubah Kata Sandi
         </button>
@@ -304,7 +305,7 @@
 
       {% if user.is_ui_student %}
         <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan SSO UI. Pengaturan kata sandi dikelola langsung oleh sistem SSO Universitas Indonesia.</p>
-      {% elif is_google_account %}
+      {% elif is_google_only %}
         <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan Google Sign-In. Pengaturan kata sandi dikelola langsung oleh akun Google Anda.</p>
       {% endif %}
 

@@ -1,15 +1,17 @@
 """google_oauth.py: login Google OAuth 2.0 + OpenID Connect + PKCE (S256) tanpa dependensi tambahan.
 
 Desain & prinsip (selaras dengan cas_sso.py):
-1. Minimalisasi data: kita HANYA meminta scope `openid` dan HANYA membaca klaim `sub`
-   (identitas unik akun Google) untuk memastikan pengguna benar-benar memiliki akun Google
-   yang sah. Email, nama asli, foto profil, dan access_token sengaja tidak diminta / diabaikan.
+1. Minimalisasi data yang konsisten dengan SSO UI: kita hanya meminta scope `openid email profile`
+   dan hanya membaca `sub` (ID stabil akun Google), `email` (wajib `email_verified=true`), serta
+   `name` untuk tampilan profil. Foto profil, `hd`, `locale`, `access_token`, dan `refresh_token`
+   sengaja diabaikan / tidak disimpan.
 2. Keamanan standar OAuth 2.0 / OIDC:
    - PKCE (`S256`) mencegah intersepsi authorization code.
    - `state` acak tersimpan di sesi (+ TTL 10 menit) mencegah Login-CSRF.
    - `nonce` acak diverifikasi terhadap `id_token` mencegah replay.
    - Pertukaran `code -> id_token` dilakukan langsung server-ke-server melalui TLS ke
-     `https://oauth2.googleapis.com/token` dengan validasi klaim `iss`, `aud`, `exp`, `iat`, `nonce`, `sub`.
+     `https://oauth2.googleapis.com/token` dengan validasi klaim `iss`, `aud`, `exp`, `iat`,
+     `nonce`, `sub`, `email`, dan `email_verified`.
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ MAX_RESPONSE_BYTES = 64 * 1024
 CLOCK_SKEW_SECONDS = 30
 
 _SUB_RE = re.compile(r"^[\x21-\x7E]{1,255}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_NAME_LENGTH = 80
 
 log = logging.getLogger(__name__)
 
@@ -53,9 +57,11 @@ class GoogleConfigError(GoogleOAuthError):
 
 @dataclass(frozen=True)
 class GoogleIdentity:
-    """Identitas minimal dari Google OIDC: hanya subject ID (`sub`)."""
+    """Identitas Google OIDC: subject ID stabil (`sub`), email terverifikasi, dan nama tampilan."""
 
     sub: str
+    email: str
+    name: str
 
 
 def rewrite_loopback_to_localhost(url: str) -> str | None:
@@ -106,7 +112,7 @@ def authorization_url(
     code_challenge: str,
     prompt: str = "select_account",
 ) -> str:
-    """Bangun URL OAuth 2.0 Google dengan scope minimal `openid` dan PKCE S256."""
+    """Bangun URL OAuth 2.0 Google dengan scope `openid email profile` dan PKCE S256."""
     cid = (client_id or "").strip()
     if not cid:
         raise GoogleConfigError("GOOGLE_CLIENT_ID belum dikonfigurasi.")
@@ -115,7 +121,7 @@ def authorization_url(
         "client_id": cid,
         "redirect_uri": clean_redirect,
         "response_type": "code",
-        "scope": "openid",
+        "scope": "openid email profile",
         "state": state,
         "nonce": nonce,
         "code_challenge": code_challenge,
@@ -142,6 +148,19 @@ def _decode_jwt_payload(id_token: str) -> dict:
     return claims
 
 
+def _resolve_display_name(claims: dict, email: str) -> str:
+    raw = str(claims.get("name") or "").strip()
+    if not raw:
+        given = str(claims.get("given_name") or "").strip()
+        family = str(claims.get("family_name") or "").strip()
+        raw = f"{given} {family}".strip()
+    if not raw:
+        local_part = email.split("@", 1)[0]
+        raw = re.sub(r"[._-]+", " ", local_part).title()
+    collapsed = " ".join(raw.split())
+    return collapsed[:MAX_NAME_LENGTH] or "Pengguna Google"
+
+
 def validate_id_token_claims(
     id_token: str,
     *,
@@ -149,7 +168,7 @@ def validate_id_token_claims(
     expected_nonce: str,
     now: float | None = None,
 ) -> GoogleIdentity:
-    """Validasi klaim wajib OIDC (`iss`, `aud`, `exp`, `iat`, `nonce`, `sub`) dan abaikan klaim lainnya."""
+    """Validasi klaim wajib OIDC (`iss`, `aud`, `exp`, `iat`, `nonce`, `sub`, `email`, `email_verified`)."""
     claims = _decode_jwt_payload(id_token)
     ts = time.time() if now is None else float(now)
 
@@ -185,7 +204,15 @@ def validate_id_token_claims(
     if not _SUB_RE.fullmatch(sub):
         raise GoogleOAuthError("Identitas akun Google (`sub`) tidak valid.", upstream=True)
 
-    return GoogleIdentity(sub=sub)
+    email = str(claims.get("email") or "").strip().lower()
+    if not _EMAIL_RE.fullmatch(email):
+        raise GoogleOAuthError("Email akun Google tidak ditemukan atau tidak valid.", upstream=True)
+
+    if claims.get("email_verified") is not True:
+        raise GoogleOAuthError("Email akun Google belum terverifikasi. Verifikasi email di Google terlebih dahulu.")
+
+    name = _resolve_display_name(claims, email)
+    return GoogleIdentity(sub=sub, email=email, name=name)
 
 
 def exchange_code_for_identity(
@@ -198,7 +225,7 @@ def exchange_code_for_identity(
     expected_nonce: str,
     timeout: float = 10,
 ) -> GoogleIdentity:
-    """Tukarkan authorization `code` ke endpoint token Google lalu ambil hanya `sub` dari `id_token`."""
+    """Tukarkan authorization `code` ke endpoint token Google lalu ambil `sub`, `email`, & `name` dari `id_token`."""
     cid = (client_id or "").strip()
     csec = (client_secret or "").strip()
     if not cid or not csec:
@@ -252,7 +279,7 @@ def exchange_code_for_identity(
     if not isinstance(payload, dict) or not payload.get("id_token"):
         raise GoogleOAuthError("Jawaban Google tidak menyertakan id_token OpenID.", upstream=True)
 
-    # Hanya verifikasi `id_token` & ambil `sub`; access_token / refresh_token sengaja tidak disimpan.
+    # Hanya verifikasi `id_token` & ambil `sub`, `email`, `name`; access_token / refresh_token tidak disimpan.
     return validate_id_token_claims(
         str(payload["id_token"]),
         client_id=cid,

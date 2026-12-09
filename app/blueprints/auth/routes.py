@@ -83,7 +83,16 @@ def _clear_auth_session() -> None:
         session.pop(key, None)
 
 
-def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool = False, npm: str | None = None):
+def _set_session_user(
+    user_id: int,
+    email: str,
+    name: str,
+    is_ui_student: bool = False,
+    npm: str | None = None,
+    *,
+    has_local_password: bool = True,
+    provider: str = "Email",
+):
     display_name = name
     if is_ui_student and npm and f"({npm})" not in name:
         display_name = f"{name} ({npm})"
@@ -96,6 +105,8 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
         "full_name": display_name,
         "npm": npm,
         "is_ui_student": is_ui_student,
+        "has_local_password": has_local_password,
+        "provider": provider,
     }
 
     sess_owner_token = session.get(ORDER_OWNER_KEY)
@@ -150,7 +161,16 @@ def register():
         current_app.logger.exception("Registrasi gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
-    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student)
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        user.is_ui_student,
+        has_local_password=True,
+        provider="Email",
+    )
+    session.pop("sso_authenticated", None)
+    session.pop("google_authenticated", None)
     return jsonify({"status": "success", "message": "Registrasi berhasil!", "user": _user_payload(user)}), 200
 
 
@@ -171,7 +191,16 @@ def login():
         current_app.logger.exception("Login gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
-    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student)
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        user.is_ui_student,
+        has_local_password=user.has_local_password,
+        provider="Email",
+    )
+    session.pop("sso_authenticated", None)
+    session.pop("google_authenticated", None)
     return jsonify({"status": "success", "message": "Login berhasil!", "user": _user_payload(user)}), 200
 
 
@@ -267,13 +296,21 @@ def sso_callback():
         current_app.logger.exception("Login SSO UI gagal: kesalahan database")
         return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
 
-    _set_session_user(user.user_id, user.email, user.name, is_ui_student=True)
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=True,
+        has_local_password=False,
+        provider="SSO UI",
+    )
     session["sso_authenticated"] = True
+    session.pop("google_authenticated", None)
     return redirect(_safe_next(session.pop(SSO_NEXT_KEY, None)))
 
 
 # --------------------------------------------------------------------------- #
-# Google OAuth 2.0 + OIDC + PKCE (S256). Minimalisasi data: hanya `sub`.
+# Google OAuth 2.0 + OIDC + PKCE (S256): ambil `sub`, `email` terverifikasi, `name`.
 # --------------------------------------------------------------------------- #
 def _google_credentials() -> tuple[str, str]:
     cid = str(current_app.config.get("GOOGLE_CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
@@ -380,7 +417,11 @@ def google_callback():
             code_verifier=code_verifier,
             expected_nonce=expected_nonce,
         )
-        user = get_auth_manager().login_with_google(identity.sub)
+        user = get_auth_manager().login_with_google(
+            identity.sub,
+            email=identity.email,
+            name=identity.name,
+        )
     except google_oauth.GoogleConfigError as exc:
         current_app.logger.error("Konfigurasi Google OAuth tidak valid: %s", exc)
         return fail(str(exc), 500)
@@ -393,8 +434,16 @@ def google_callback():
         current_app.logger.exception("Login Google gagal: kesalahan database")
         return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
 
-    _set_session_user(user.user_id, user.email, user.name, is_ui_student=False)
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=False,
+        has_local_password=user.has_local_password,
+        provider="Google",
+    )
     session["google_authenticated"] = True
+    session.pop("sso_authenticated", None)
     return redirect(_safe_next(next_target))
 
 
