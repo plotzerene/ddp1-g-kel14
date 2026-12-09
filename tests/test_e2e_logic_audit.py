@@ -118,16 +118,21 @@ def test_coming_soon_hides_rating_and_now_playing_keeps_rating(app_ctx):
     assert "0.0" not in cs_section
     assert "N/A" not in cs_section
 
-    # Cek seluruh halaman detail film coming_soon: 200 OK, tanpa badge rating bintang / IMDb / N/A / 0.0
+    # Cek SELURUH halaman detail film coming_soon: 200 OK, tanpa badge rating bintang / IMDb / N/A / 0.0
     cs_movies = movies_by_status("coming_soon")
     assert len(cs_movies) >= 1
-    for m in cs_movies[:5]:
+    for m in cs_movies:
         resp = client.get(f"/movie/{m['id']}")
         assert resp.status_code == 200
         html = resp.get_data(as_text=True)
+        badges_row = html.split('class="movie-badges-row"', 1)[1].split("</div>", 1)[0]
         assert "meta-badge-rating" not in html
-        assert "IMDb <strong>" not in html
-        assert "IMDb N/A" not in html
+        assert "rating-star" not in badges_row
+        assert "IMDb" not in badges_row
+        assert "0.0" not in badges_row
+        assert "N/A" not in badges_row
+        assert "★" not in badges_row
+        assert "&#9733;" not in badges_row
         assert "Segera Tayang" in html
         assert "Jadwal tayang bioskop belum dibuka" in html
 

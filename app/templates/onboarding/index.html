@@ -162,7 +162,7 @@
                      tabindex="0"
                      role="button"
                      aria-pressed="{{ 'true' if is_liked else 'false' }}"
-                     aria-label="Pilih {{ m.title }} ({{ m.year }}), rating IMDb {{ m.imdb_rating }}">
+                     aria-label="Pilih {{ m.title }} ({{ m.year }}){% if m.imdb_rating %}, rating IMDb {{ m.imdb_rating }}{% endif %}">
               <div class="museum-card__frame">
                 <img class="museum-card__img"
                      src="{{ m.poster_url }}"
@@ -174,7 +174,9 @@
                 <span class="museum-card__check" aria-hidden="true">&#10003;</span>
                 <div class="museum-card__scrim">
                   <div class="museum-card__badges">
+                    {% if m.imdb_rating %}
                     <span class="museum-card__rating num">&#9733; {{ m.imdb_rating }}</span>
+                    {% endif %}
                     <span class="museum-card__year num">{{ m.year }}</span>
                   </div>
                   <h3 class="museum-card__title">{{ m.title }}</h3>

@@ -385,13 +385,15 @@
         article.tabIndex = 0;
         article.setAttribute("role", "button");
         article.setAttribute("aria-pressed", String(isLiked));
-        article.setAttribute("aria-label", `Pilih ${m.title} (${m.year}), rating ${m.imdb_rating}`);
+        const hasRating = m.imdb_rating !== null && m.imdb_rating !== undefined && Number(m.imdb_rating) > 0;
+        article.setAttribute("aria-label", hasRating ? `Pilih ${m.title} (${m.year}), rating ${m.imdb_rating}` : `Pilih ${m.title} (${m.year})`);
+        const ratingBadge = hasRating ? `<span class="museum-card__rating num">&#9733; ${m.imdb_rating}</span>` : "";
         article.innerHTML =
           `<div class="museum-card__frame">` +
           `<img class="museum-card__img" src="${m.poster_url}" alt="Poster ${m.title.replace(/"/g, "&quot;")}" width="220" height="330" draggable="false">` +
           `<span class="museum-card__check" aria-hidden="true">&#10003;</span>` +
           `<div class="museum-card__scrim">` +
-          `<div class="museum-card__badges"><span class="museum-card__rating num">&#9733; ${m.imdb_rating}</span><span class="museum-card__year num">${m.year}</span></div>` +
+          `<div class="museum-card__badges">${ratingBadge}<span class="museum-card__year num">${m.year}</span></div>` +
           `<h3 class="museum-card__title"></h3>` +
           `<p class="museum-card__genres"></p>` +
           `</div></div>`;

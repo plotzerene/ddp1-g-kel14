@@ -7,7 +7,7 @@ from typing import Any
 from flask import Blueprint, jsonify, render_template, request, session
 
 from app.shared_state import current_user
-from engines.catalog_engine import catalog_by_id, load_catalog, resolve_poster_url
+from engines.catalog_engine import catalog_by_id, display_rating, load_catalog, resolve_poster_url
 from engines.cinema_schedule_engine import XXI_CITIES, cinemas_by_city
 from engines.preferences_store import (
     delete_preferences,
@@ -118,7 +118,7 @@ def _wall_movies_pool(
                 "id": mid,
                 "title": movie["title"],
                 "year": movie.get("year") or 2026,
-                "imdb_rating": round(float(movie.get("imdb_rating") or movie.get("rating") or 7.5), 1),
+                "imdb_rating": display_rating(movie),
                 "genres": m_genres[:2],
                 "age_rating": movie.get("age_rating") or "R13+",
                 "poster_url": poster,

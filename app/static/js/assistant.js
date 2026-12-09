@@ -29,7 +29,8 @@
     img.src = m.poster; img.alt = ""; img.loading = "lazy";
     const info = document.createElement("span");
     info.className = "ai-card__info";
-    const chips = [m.genre, m.rating && `★ ${m.rating}`].filter(Boolean).map((c) => `<i>${esc(c)}</i>`).join("");
+    const validRating = m.rating && Number(m.rating) > 0 ? `★ ${m.rating}` : "";
+    const chips = [m.genre, validRating].filter(Boolean).map((c) => `<i>${esc(c)}</i>`).join("");
     info.innerHTML = `<b>${esc(m.title)}</b><span class="ai-card__chips">${chips}</span><em>Lihat Jadwal &amp; POV 3D →</em>`;
     a.append(img, info);
     return a;
