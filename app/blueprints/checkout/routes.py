@@ -504,13 +504,19 @@ def _build_qris_info(total_amount: int, *, order_code: str = "", existing_payloa
     }
 
 
-def _render_checkout(values: dict | None = None, errors: dict | None = None, status: int = 200):
+def _render_checkout(
+    values: dict | None = None,
+    errors: dict | None = None,
+    status: int = 200,
+    checkout_mode: str | None = None,
+):
     items = Cart().items()
     addons = AddonCart().items()
     merch_cart = MerchCart()
     merch_items = merch_cart.items()
     addr_book = AddressBook()
-    checkout_mode = "merch" if request.args.get("mode") == "merch" and merch_items else "ticket"
+    requested_mode = checkout_mode or request.args.get("mode") or request.form.get("mode")
+    checkout_mode = "merch" if requested_mode == "merch" and merch_items else "ticket"
     user = current_user() or {}
     pending_order = _active_pending_order(items)
     merged_values = {
@@ -669,9 +675,18 @@ def create_pending():
     addons = AddonCart().items()
     merch_cart = MerchCart()
     merch_items = merch_cart.items()
+    shipping_address = None
     if checkout_mode == "merch":
         if not merch_items:
             return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
+        shipping_address = AddressBook().active()
+        if not shipping_address:
+            return jsonify(
+                ok=False,
+                error="Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman sebelum checkout merchandise.",
+                requires_address=True,
+                address_url=url_for("checkout.profile", tab="addresses"),
+            ), 400
     elif not items and not addons:
         return jsonify(ok=False, error="Keranjang masih kosong."), 400
     if checkout_mode != "merch" and items:
@@ -732,7 +747,7 @@ def create_pending():
         "items": [item.to_dict() for item in items] if checkout_mode != "merch" else [],
         "addons": addons if checkout_mode != "merch" else [],
         "merch_items": merch_items if checkout_mode == "merch" else [],
-        "shipping_address": AddressBook().active() if checkout_mode == "merch" else None,
+        "shipping_address": shipping_address if checkout_mode == "merch" else None,
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
@@ -897,15 +912,24 @@ def pay():
     addons = AddonCart().items()
     merch_cart = MerchCart()
     merch_items = merch_cart.items()
+    shipping_address = None
     if checkout_mode == "merch":
         if not merch_items:
             return redirect(url_for("checkout.cart"))
+        shipping_address = AddressBook().active()
+        if not shipping_address:
+            return _render_checkout(
+                {"method": str(form_data.get("method") or "qris")},
+                {"address": "Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman."},
+                status=400,
+                checkout_mode="merch",
+            )
     elif not items and not addons:
         return redirect(url_for("checkout.cart"))
     user = current_user() or {}
     values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1, user=user)
     if errors:
-        return _render_checkout(values, errors, status=400)
+        return _render_checkout(values, errors, status=400, checkout_mode=checkout_mode)
 
     pending_code = session.pop(PENDING_CODE_KEY, None)
     order_code = str(pending_code or f"TTKT-20261219-{secrets.randbelow(9000) + 1000}")
@@ -930,7 +954,7 @@ def pay():
         "items": [item.to_dict() for item in items] if checkout_mode != "merch" else [],
         "addons": addons if checkout_mode != "merch" else [],
         "merch_items": merch_items if checkout_mode == "merch" else [],
-        "shipping_address": AddressBook().active() if checkout_mode == "merch" else None,
+        "shipping_address": shipping_address if checkout_mode == "merch" else None,
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }

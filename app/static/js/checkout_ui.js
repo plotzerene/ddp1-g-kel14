@@ -600,6 +600,16 @@
     var count = 0;
     var firstBad = null;
 
+    if (boot.checkout_mode === 'merch' && !boot.has_shipping_address) {
+      if (formAlertEl && formAlertTextEl) {
+        formAlertTextEl.textContent = 'Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman.';
+        formAlertEl.hidden = false;
+      }
+      var addAddrBtn = document.getElementById('checkout-add-address-btn');
+      if (addAddrBtn && typeof addAddrBtn.focus === 'function') addAddrBtn.focus();
+      return null;
+    }
+
     var extra = validateExtraAttendees();
     count += extra.count;
     firstBad = firstBad || extra.first;

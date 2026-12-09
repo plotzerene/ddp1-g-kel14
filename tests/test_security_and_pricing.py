@@ -153,6 +153,71 @@ class ServerSidePricingAndTtlTests(unittest.TestCase):
         self.assertNotIn("Kosan Kukusan Depok (Utama)", html)
         self.assertIn("Belum ada alamat pengiriman tersimpan", html)
 
+    def test_merch_checkout_requires_saved_shipping_address(self):
+        client = self.app.test_client()
+        login_as(client, "merch.buyer@gmail.com")
+        add = client.post("/api/merch-cart/add", json={"item_id": "xxi-tumbler-750", "delta": 1})
+        self.assertEqual(add.status_code, 200)
+
+        # 1. Without a saved address: /cart & /checkout/?mode=merch disable checkout and show address CTA.
+        cart_no_addr = client.get("/cart").get_data(as_text=True)
+        self.assertIn('id="proceed-merch-checkout-btn" disabled aria-disabled="true"', cart_no_addr)
+        self.assertIn('id="add-merch-address-btn"', cart_no_addr)
+
+        chk_no_addr = client.get("/checkout/?mode=merch").get_data(as_text=True)
+        self.assertIn('id="merch-address-required-alert"', chk_no_addr)
+        self.assertIn('id="pay-submit-btn" disabled aria-disabled="true"', chk_no_addr)
+        self.assertIn('"has_shipping_address": false', chk_no_addr)
+
+        # 2. Backend blocks both /checkout/pending and /checkout/pay for mode=merch with 400.
+        pend_blocked = client.post("/checkout/pending", json={"mode": "merch", "method": "qris"})
+        self.assertEqual(pend_blocked.status_code, 400)
+        pend_json = pend_blocked.get_json()
+        self.assertFalse(pend_json["ok"])
+        self.assertTrue(pend_json.get("requires_address"))
+        self.assertIn("Buku Alamat Pengiriman", pend_json["error"])
+
+        pay_blocked = client.post("/checkout/pay", data={"mode": "merch", "method": "qris"})
+        self.assertEqual(pay_blocked.status_code, 400)
+        pay_html = pay_blocked.get_data(as_text=True)
+        self.assertIn("Buku Alamat Pengiriman", pay_html)
+        self.assertIn("Merchandise Pengiriman Fisik", pay_html)
+
+        # 3. After adding an address in Buku Alamat Pengiriman, cart & checkout unlock and persist shipping_address.
+        save_addr = client.post(
+            "/checkout/api/addresses",
+            json={
+                "tag": "Kos",
+                "label": "Kosan UI",
+                "recipient": "Merch Buyer",
+                "phone": "+62 812 1111 2222",
+                "street": "Jalan Raya Kukusan No 29",
+                "city": "Depok 16424",
+                "make_default": True,
+            },
+        )
+        self.assertEqual(save_addr.status_code, 200)
+
+        cart_ok = client.get("/cart").get_data(as_text=True)
+        self.assertIn('id="proceed-merch-checkout-btn" href="/checkout/?mode=merch"', cart_ok)
+
+        chk_ok = client.get("/checkout/?mode=merch").get_data(as_text=True)
+        self.assertNotIn('id="merch-address-required-alert"', chk_ok)
+        self.assertNotIn('id="pay-submit-btn" disabled', chk_ok)
+        self.assertIn('"has_shipping_address": true', chk_ok)
+
+        pend_ok = client.post("/checkout/pending", json={"mode": "merch", "method": "qris"})
+        self.assertEqual(pend_ok.status_code, 200)
+        order_code = pend_ok.get_json()["order"]["code"]
+        self.assertEqual(pend_ok.get_json()["order"]["shipping_address"]["label"], "Kosan UI")
+
+        pay_ok = client.post("/checkout/pay", data={"mode": "merch", "method": "qris"})
+        self.assertEqual(pay_ok.status_code, 302)
+        paid = self.app.config["ORDERS_STORE"].find("user:merch.buyer@gmail.com", order_code)
+        self.assertIsNotNone(paid)
+        self.assertEqual(paid["status"], "PAID")
+        self.assertEqual(paid["shipping_address"]["street"], "Jalan Raya Kukusan No 29")
+
 
 class SecurityHardeningTests(unittest.TestCase):
     def setUp(self):

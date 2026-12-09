@@ -188,10 +188,24 @@
           </dl>
         </div>
 
-        <a class="btn btn--primary btn--block cart-proceed-btn" href="{{ url_for('checkout.index', mode='merch') }}">
+        {% if addresses %}
+        <a class="btn btn--primary btn--block cart-proceed-btn" id="proceed-merch-checkout-btn" href="{{ url_for('checkout.index', mode='merch') }}">
           <span>Checkout Pengiriman Rumah</span>
           <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"/></svg>
         </a>
+        {% else %}
+        <p class="form-alert" role="alert" style="margin-bottom: 12px;">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <span>Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman.</span>
+        </p>
+        <button type="button" class="btn btn--primary btn--block cart-proceed-btn" id="proceed-merch-checkout-btn" disabled aria-disabled="true">
+          <span>Checkout Pengiriman Rumah</span>
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+        </button>
+        <a class="btn btn--secondary btn--block" id="add-merch-address-btn" href="{{ url_for('checkout.profile', tab='addresses') }}" style="margin-top: 10px;">
+          Tambah Alamat di Buku Alamat
+        </a>
+        {% endif %}
       </aside>
     </div>
     {% endif %}

@@ -20,7 +20,7 @@
 
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/checkout.css') }}">
-<script src="{{ url_for('static', filename='js/checkout_ui.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/checkout_ui.js', v=static_v('js/checkout_ui.js')) }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -193,13 +193,22 @@
           </li>
           {% endfor %}
         </ul>
-        <div class="shipping-address-box">
-          <span class="eyebrow">DIKIRIM KE</span>
+        <div class="shipping-address-box" id="merch-shipping-address-box">
+          <div class="shipping-address-box__head">
+            <span class="eyebrow">DIKIRIM KE</span>
+            <a href="{{ url_for('checkout.profile', tab='addresses') }}">Kelola Buku Alamat &rsaquo;</a>
+          </div>
           {% if active_address %}
           <strong>{{ active_address.label }}</strong>
           <p>{{ active_address.recipient }}{% if active_address.phone %} ({{ active_address.phone }}){% endif %} &middot; {{ active_address.street }}, {{ active_address.city }}</p>
           {% else %}
-          <p>Belum ada alamat pengiriman. <a href="{{ url_for('checkout.profile', tab='addresses') }}">Tambahkan alamat di Buku Alamat</a>.</p>
+          <p class="form-alert" role="alert" style="margin: 0;">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+            <span>{{ errors.address | default('Belum ada alamat pengiriman tersimpan. Tambahkan alamat di Buku Alamat Pengiriman terlebih dahulu.') }}</span>
+          </p>
+          <div>
+            <a class="btn btn--secondary btn--sm" id="checkout-add-address-btn" href="{{ url_for('checkout.profile', tab='addresses') }}">Tambah Alamat di Buku Alamat</a>
+          </div>
           {% endif %}
         </div>
       </section>
@@ -435,7 +444,7 @@
         <p class="form-alert" id="checkout-form-alert" role="alert" {% if not errors %}hidden{% endif %}>
           <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
           <span id="checkout-form-alert-text">
-            {% if errors %}Periksa lagi {{ errors | length }} isian di bawah.{% endif %}
+            {% if errors.address %}{{ errors.address }}{% elif errors %}Periksa lagi {{ errors | length }} isian di bawah.{% endif %}
           </span>
         </p>
 
@@ -577,7 +586,15 @@
               </fieldset>
       </section>
 
-        <button class="btn btn--primary btn--block liquid-glass-btn-primary pay-submit" type="submit" id="pay-submit-btn">
+        {% set merch_missing_address = (checkout_mode == 'merch' and not active_address) %}
+        {% if merch_missing_address %}
+        <p class="form-alert" id="merch-address-required-alert" role="alert">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <span>Tambahkan alamat pengiriman terlebih dahulu di <a href="{{ url_for('checkout.profile', tab='addresses') }}">Buku Alamat Pengiriman</a>.</span>
+        </p>
+        {% endif %}
+
+        <button class="btn btn--primary btn--block liquid-glass-btn-primary pay-submit" type="submit" id="pay-submit-btn" {% if merch_missing_address %}disabled aria-disabled="true"{% endif %}>
           <span class="pay-submit__spinner" aria-hidden="true"></span>
           <span id="pay-submit-label">{% if pending_order %}Saya sudah bayar, terbitkan e-tiket{% else %}Bayar Sekarang <span id="pay-btn-amount">{{ totals.total | rupiah }}</span>{% endif %}</span>
         </button>
@@ -679,5 +696,5 @@
     </div>
   </div>
 </dialog>
-<script id="checkout-bootstrap" type="application/json">{{ {"pending_order": pending_order, "lock_remaining_seconds": lock_remaining_seconds, "stepper_viz_href": stepper_viz_href, "is_standing_only": is_standing_only, "checkout_mode": checkout_mode, "is_preview_empty": is_preview_empty} | tojson }}</script>
+<script id="checkout-bootstrap" type="application/json">{{ {"pending_order": pending_order, "lock_remaining_seconds": lock_remaining_seconds, "stepper_viz_href": stepper_viz_href, "is_standing_only": is_standing_only, "checkout_mode": checkout_mode, "is_preview_empty": is_preview_empty, "has_shipping_address": (active_address is not none)} | tojson }}</script>
 {% endblock %}
