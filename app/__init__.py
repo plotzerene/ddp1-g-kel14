@@ -9,17 +9,21 @@ TiketPOV — pemesanan tiket dengan visualizer POV 3D (proyek DDP 1).
 from __future__ import annotations
 
 import os
-from urllib.parse import quote
 
 from dotenv import load_dotenv
-import sqlite3
-from flask import Flask, g, redirect, url_for, jsonify, render_template, request, session
+from flask import Flask, jsonify, render_template, request, url_for
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
-from .shared_state import Cart, MerchCart, current_user, format_rupiah, format_rupiah_short, is_guest_checkout
-
-SSO_UI_CAS_LOGIN = "https://sso.ui.ac.id/cas2/login"
-
+from .db import SoldSeatStore, init_db, resolve_db_path
+from .shared_state import (
+    Cart,
+    MerchCart,
+    OrderStore,
+    current_user,
+    format_rupiah,
+    format_rupiah_short,
+    is_guest_checkout,
+)
 
 def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
@@ -33,6 +37,16 @@ def create_app(config: dict | None = None) -> Flask:
     app.json.ensure_ascii = False
     if config:
         app.config.update(config)
+
+    db_path = resolve_db_path(app)
+    app.config["DATABASE_PATH"] = db_path
+    init_db(db_path)
+
+    from .blueprints.visualizer.engine.seat_lock import SeatLockStore
+
+    app.config.setdefault("SEAT_LOCKS", SeatLockStore(db_path=db_path))
+    app.config.setdefault("ORDERS_STORE", OrderStore(db_path=db_path))
+    app.config.setdefault("SOLD_SEATS", SoldSeatStore(db_path=db_path))
 
     report = sync_reference_assets()
     app.config["ASSET_REPORT"] = report
@@ -62,10 +76,10 @@ def create_app(config: dict | None = None) -> Flask:
     @app.context_processor
     def inject_globals() -> dict:
         try:
-            service_url = f"{request.url_root.rstrip('/')}/auth/callback/ui"
-            sso_ui_login_url = f"{SSO_UI_CAS_LOGIN}?service={quote(service_url, safe='')}"
+            # Tombol "Masuk dengan SSO UI": /auth/sso/login memvalidasi domain service & mengarahkan ke CAS.
+            sso_ui_login_url = url_for("auth.sso_login", next=request.full_path.rstrip("?"))
         except RuntimeError:
-            sso_ui_login_url = SSO_UI_CAS_LOGIN
+            sso_ui_login_url = "/auth/sso/login"
         user = current_user()
         ticket_count = Cart().count
         merch_count = MerchCart().count

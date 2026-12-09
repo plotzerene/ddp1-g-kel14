@@ -21,6 +21,7 @@ import secrets
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
 
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
+from ...db import SoldSeatStore, make_screening_key, resolve_db_path
 from ...shared_state import (
     MAX_CART_ITEMS,
     AddonCart,
@@ -90,8 +91,20 @@ SEAT_OWNER_KEY = "tiketpov_seat_owner"
 
 
 def _seat_locks() -> SeatLockStore:
-    """Kunci kursi disimpan per aplikasi, sehingga tiap instance aplikasi (dan tiap tes) terisolasi."""
-    return current_app.config.setdefault("SEAT_LOCKS", SeatLockStore())
+    """Kunci kursi disimpan di SQLite per aplikasi agar tahan restart dan multi-worker."""
+    existing = current_app.config.get("SEAT_LOCKS")
+    if existing is None:
+        existing = SeatLockStore(db_path=resolve_db_path(current_app))
+        current_app.config["SEAT_LOCKS"] = existing
+    return existing
+
+
+def _sold_seats() -> SoldSeatStore:
+    existing = current_app.config.get("SOLD_SEATS")
+    if existing is None:
+        existing = SoldSeatStore(resolve_db_path(current_app))
+        current_app.config["SOLD_SEATS"] = existing
+    return existing
 
 
 def _seat_owner() -> str:
@@ -103,13 +116,46 @@ def _seat_owner() -> str:
     return owner
 
 
+def _lock_key_for_item(item: CartItem) -> str:
+    if item.screening_key:
+        return f"{item.screening_key}::{item.seat_id}"
+    return item.key
+
+
+def _resolve_schedule(venue: Venue, raw_schedule: dict | None = None, args=None) -> dict[str, str]:
+    is_concert = venue.kind.value == "concert"
+    sched = raw_schedule if isinstance(raw_schedule, dict) else {}
+    cinema_raw = str(sched.get("cinema") or (args.get("cinema") if args else "") or "").strip()
+    date_raw = str(sched.get("date") or (args.get("date") if args else "") or "").strip()
+    time_raw = str(sched.get("time") or (args.get("time") if args else "") or "").strip()
+    cinema_name = (cinema_raw or ("Stadion Utama GBK" if is_concert else "AGORA MALL XXI"))[:60]
+    show_date = (date_raw or ("19 Des 2026" if is_concert else "Sabtu, 14 Nov 2026"))[:60]
+    if time_raw:
+        show_time = (time_raw if "WIB" in time_raw else f"{time_raw} WIB")[:30]
+    else:
+        show_time = "19:30 WIB" if is_concert else "19:00 WIB"
+    return {"cinema": cinema_name, "date": show_date, "time": show_time}
+
+
+def _screening_key_for(venue: Venue, film_id: str | None, schedule: dict[str, str]) -> str:
+    event = event_for_venue(venue.venue_id, film_id)
+    event_id = event.event_id if event else (film_id or "")
+    return make_screening_key(
+        venue.venue_id,
+        event_id,
+        schedule.get("cinema"),
+        schedule.get("date"),
+        schedule.get("time"),
+    )
+
+
 def _prune_expired_cart() -> None:
     """Buang item keranjang yang kuncinya sudah kedaluwarsa, supaya kursi tidak dibayar setelah dilepas."""
     cart = Cart()
     locks, owner = _seat_locks(), _seat_owner()
     items = cart.items()
     for index in reversed(range(len(items))):
-        if not locks.is_locked_by(items[index].key, owner):
+        if not locks.is_locked_by(_lock_key_for_item(items[index]), owner):
             cart.remove(index)
 
 
@@ -118,7 +164,7 @@ def _cart_state() -> dict:
     cart = Cart()
     items = cart.items()
     locks = _seat_locks()
-    lock_seconds_left = int(round(min((locks.seconds_left(i.key) for i in items), default=0)))
+    lock_seconds_left = int(round(min((locks.seconds_left(_lock_key_for_item(i)) for i in items), default=0)))
     return {
         "count": len(items),
         "max": MAX_CART_ITEMS,
@@ -162,7 +208,9 @@ def index():
     return redirect(url_for("visualizer.studio", venue_id=venue_id, film=film))
 
 
-def _seat_status(venue: Venue, seat, film_id: str | None) -> SeatStatus:
+def _seat_status(venue: Venue, seat, film_id: str | None, screening_key: str | None = None) -> SeatStatus:
+    if screening_key and _sold_seats().is_sold(screening_key, seat.seat_id):
+        return SeatStatus.SOLD
     if hasattr(venue, "seat_status_for"):
         return venue.seat_status_for(seat, film_id)
     return seat.status
@@ -290,6 +338,9 @@ def api_layout(venue_id: str):
     film_arg = request.args.get("film")
     event = event_for_venue(venue_id, film_arg)
     active_film = film_arg or (event.event_id if event is not None and event.kind == "film" else None)
+    schedule = _resolve_schedule(venue, args=request.args)
+    screening_key = _screening_key_for(venue, active_film, schedule)
+    sold_ids = _sold_seats().sold_set(screening_key)
     price_override = (
         price_for_film_venue(active_film, venue_id, venue.price_from)
         if venue.kind.value == "cinema"
@@ -300,6 +351,12 @@ def api_layout(venue_id: str):
         if hasattr(venue, "layout_for_film")
         else venue.layout()
     )
+    if sold_ids and "seats" in layout:
+        layout = dict(layout)
+        layout["seats"] = [
+            {**s, "status": SeatStatus.SOLD.value} if s["id"] in sold_ids else s
+            for s in layout["seats"]
+        ]
     media = dict(layout["media"])
     if event is not None:       # layar 3D memutar trailer/rekaman acara yang dipilih
         media.update(video=asset_url(event.trailer) or media["video"], video_label=event.title,
@@ -311,6 +368,8 @@ def api_layout(venue_id: str):
     )
     return jsonify({
         **layout,
+        "sold_seats": sorted(sold_ids),
+        "screening_key": screening_key,
         "media": media,
         "event": {"event_id": event.event_id, "title": event.title, "meta": event.meta} if event else None,
         "presets": SmartSeatRecommender.presets_for(venue.kind.value),
@@ -327,8 +386,10 @@ def api_pov():
     payload = _payload()
     venue, report = _evaluate(payload)
     film_id = payload.get("film")
+    schedule = _resolve_schedule(venue, payload.get("schedule"))
+    screening_key = _screening_key_for(venue, film_id, schedule)
     data = report.to_dict()
-    data["seat"]["status"] = _seat_status(venue, report.seat, film_id).value
+    data["seat"]["status"] = _seat_status(venue, report.seat, film_id, screening_key).value
     data["seat"]["price"] = _seat_price(venue, report.seat, film_id)
     data["in_cart"] = f"{venue.venue_id}|{report.seat.seat_id}" in Cart().seat_keys()
     return jsonify(data)
@@ -339,13 +400,19 @@ def api_recommend():
     data = _payload()
     venue = get_venue(str(data.get("venue_id", "")))
     film_id = data.get("film")
+    schedule = _resolve_schedule(venue, data.get("schedule"))
+    screening_key = _screening_key_for(venue, film_id, schedule)
+    sold_ids = _sold_seats().sold_set(screening_key)
     body_cm = data.get("body_height_cm", DEFAULT_BODY_CM)
     front_cm = data.get("front_height_cm", DEFAULT_BODY_CM)
     engine = engine_for(venue.venue_id)
     recommender = SmartSeatRecommender(venue, lambda seat: engine.evaluate(seat, body_cm, front_cm))
     result = recommender.recommend(
         str(data.get("preset", "ideal_thx")),
-        available_fn=lambda seat: _seat_status(venue, seat, film_id) is SeatStatus.AVAILABLE,
+        available_fn=lambda seat: (
+            seat.seat_id not in sold_ids
+            and _seat_status(venue, seat, film_id) is SeatStatus.AVAILABLE
+        ),
     )
     if venue.kind.value == "cinema" and film_id:
         adjusted_price = price_for_film_venue(film_id, venue.venue_id)
@@ -374,8 +441,11 @@ def api_cart_add():
     data = _payload()
     venue, report = _evaluate(data)
     film_id = data.get("film")
+    raw_schedule = data.get("schedule") if isinstance(data.get("schedule"), dict) else {}
+    schedule = _resolve_schedule(venue, raw_schedule)
+    screening_key = _screening_key_for(venue, film_id, schedule)
     is_standing = getattr(report.seat, "seat_type", "") == "festival"      # area berdiri: tidak memakai kata "kursi"
-    if _seat_status(venue, report.seat, film_id) is not SeatStatus.AVAILABLE:
+    if _seat_status(venue, report.seat, film_id, screening_key) is not SeatStatus.AVAILABLE:
         sold = "Tiket ini sudah habis." if is_standing else "Kursi ini sudah terjual."
         return jsonify(
             error=sold,
@@ -385,9 +455,9 @@ def api_cart_add():
             conflict_standing=is_standing,
             **_cart_state(),
         ), 409
-    seat_key = f"{venue.venue_id}|{report.seat.seat_id}"
+    lock_key = f"{screening_key}::{report.seat.seat_id}"
     owner = _seat_owner()
-    if not _seat_locks().acquire(seat_key, owner):
+    if not _seat_locks().acquire(lock_key, owner):
         busy = "Tiket ini sedang dipilih pembeli lain." if is_standing else "Kursi ini sedang dipilih pembeli lain."
         return jsonify(
             error=busy,
@@ -399,7 +469,6 @@ def api_cart_add():
         ), 409
     event = event_for_venue(venue.venue_id, film_id)
     summary = report.summary()
-    raw_schedule = data.get("schedule") if isinstance(data.get("schedule"), dict) else {}
     is_concert_venue = venue.kind.value == "concert"
     studio_labels = {
         "xxi-regular": "Studio 1",
@@ -407,9 +476,9 @@ def api_cart_add():
         "xxi-imax": "Studio IMAX",
         "xxi-4dx": "Studio 4DX",
     }
-    show_date = str(raw_schedule.get("date") or ("Sabtu, 19 Des 2026" if is_concert_venue else "Sabtu, 14 Nov 2026"))[:60]
-    show_time = str(raw_schedule.get("time") or ("19:30 WIB" if is_concert_venue else "19:00 WIB"))[:30]
-    cinema_name = str(raw_schedule.get("cinema") or ("Stadion Utama GBK" if is_concert_venue else "AGORA MALL XXI"))[:60]
+    show_date = schedule["date"]
+    show_time = schedule["time"]
+    cinema_name = schedule["cinema"]
     studio_label = "Pintu Timur" if is_concert_venue else studio_labels.get(venue.venue_id, venue.short_label)
     seat_price = _seat_price(venue, report.seat, film_id)
     item = CartItem(
@@ -424,10 +493,11 @@ def api_cart_add():
              "body_height_cm": report.viewer.stature_cm, "front_height_cm": report.front.stature_cm,
              "show_date": show_date, "show_time": show_time,
              "cinema_name": cinema_name, "studio_label": studio_label},
+        screening_key=screening_key,
     )
     status = Cart().add(item)
     if status == "full":
-        _seat_locks().release(seat_key, owner)  # kursi tidak jadi masuk keranjang, jadi kunci dilepas
+        _seat_locks().release(lock_key, owner)  # kursi tidak jadi masuk keranjang, jadi kunci dilepas
     messages = {
         "added": f"{item.seat_label} masuk keranjang ({format_rupiah(item.price)}).",
         "exists": "Tiket ini sudah ada di keranjang." if is_standing else "Kursi ini sudah ada di keranjang.",
@@ -442,10 +512,12 @@ def api_cart_remove():
     data = _payload()
     key = f"{data.get('venue_id', '')}|{data.get('seat_id', '')}"
     cart = Cart()
-    index = next((i for i, item in enumerate(cart.items()) if item.key == key), None)
+    items = cart.items()
+    index = next((i for i, item in enumerate(items) if item.key == key), None)
+    lock_key = _lock_key_for_item(items[index]) if index is not None else key
     removed = index is not None and cart.remove(index)
     if removed:
-        _seat_locks().release(key, _seat_owner())
+        _seat_locks().release(lock_key, _seat_owner())
     return jsonify(status="removed" if removed else "missing", **_cart_state())
 
 

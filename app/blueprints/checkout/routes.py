@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
+from ...db import SeatAlreadySoldError, SoldSeatStore, make_screening_key, resolve_db_path
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
 
 from ...shared_state import (
@@ -220,6 +221,33 @@ def _stepper_viz_href(items: list[CartItem]) -> str:
     return url_for("visualizer.studio", venue_id=first.venue_id, film=first.event_id)
 
 
+def _sold_seats() -> SoldSeatStore:
+    existing = current_app.config.get("SOLD_SEATS")
+    if existing is None:
+        existing = SoldSeatStore(resolve_db_path(current_app))
+        current_app.config["SOLD_SEATS"] = existing
+    return existing
+
+
+def _screening_key_for_item(item: CartItem) -> str:
+    if item.screening_key:
+        return item.screening_key
+    pov = item.pov if isinstance(item.pov, dict) else {}
+    return make_screening_key(
+        item.venue_id,
+        item.event_id,
+        str(pov.get("cinema_name") or ""),
+        str(pov.get("show_date") or ""),
+        str(pov.get("show_time") or ""),
+    )
+
+
+def _lock_key_for_item(item: CartItem) -> str:
+    if item.screening_key:
+        return f"{item.screening_key}::{item.seat_id}"
+    return item.key
+
+
 def _release_cart_locks(seat_keys: list[str] | None = None) -> None:
     locks = current_app.config.get("SEAT_LOCKS")
     owner = session.get(SEAT_OWNER_KEY)
@@ -390,7 +418,13 @@ def _lock_remaining_seconds(items: list[CartItem]) -> int:
     locks = current_app.config.get("SEAT_LOCKS")
     if not locks or not items:
         return 600
-    remaining = [int(round(locks.seconds_left(i.key))) for i in items if locks.seconds_left(i.key) > 0]
+    remaining = []
+    for item in items:
+        secs = locks.seconds_left(_lock_key_for_item(item))
+        if secs <= 0:
+            secs = locks.seconds_left(item.key)
+        if secs > 0:
+            remaining.append(int(round(secs)))
     return min(remaining) if remaining else 600
 
 
@@ -515,9 +549,9 @@ def api_addresses_default():
 def remove(index: int):
     cart_store = Cart()
     items = cart_store.items()
-    removed_key = [items[index].key] if 0 <= index < len(items) else []
-    if cart_store.remove(index) and removed_key:
-        _release_cart_locks(removed_key)
+    removed_keys = [_lock_key_for_item(items[index]), items[index].key] if 0 <= index < len(items) else []
+    if cart_store.remove(index) and removed_keys:
+        _release_cart_locks(removed_keys)
     session.pop(PENDING_CODE_KEY, None)
     if request.form.get("next") == "cart" or not cart_store.items():
         return redirect(url_for("checkout.cart"))
@@ -554,6 +588,11 @@ def create_pending():
             return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
     elif not items and not addons:
         return jsonify(ok=False, error="Keranjang masih kosong."), 400
+    if checkout_mode != "merch" and items:
+        sold_store = _sold_seats()
+        for item in items:
+            if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
+                return jsonify(ok=False, error=f"Kursi {item.seat_label} sudah terjual."), 409
     values, errors = _validate(data, seats=len(items) if checkout_mode != "merch" else 1)
     if errors:
         return jsonify(ok=False, errors=errors), 400
@@ -735,8 +774,15 @@ def pay():
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
+    owner_key = active_order_owner()
+    if checkout_mode != "merch" and items:
+        sold_entries = [(_screening_key_for_item(item), item.venue_id, item.seat_id) for item in items]
+        try:
+            _sold_seats().mark_sold_many(sold_entries, order_code, owner_key, paid_at)
+        except SeatAlreadySoldError as exc:
+            return _render_checkout(values, {"method": str(exc)}, status=409)
     session[ORDER_SESSION_KEY] = order_code
-    get_order_store().upsert(active_order_owner(), order)
+    get_order_store().upsert(owner_key, order)
     if checkout_mode == "merch":
         merch_cart.clear()
     else:
@@ -748,7 +794,8 @@ def pay():
 
 @checkout_bp.get("/checkout/ticket")
 def ticket():
-    raw_order = session.get(ORDER_SESSION_KEY)
+    requested_code = str(request.args.get("code") or "").strip()
+    raw_order = requested_code or session.get(ORDER_SESSION_KEY)
     order = None
     if isinstance(raw_order, dict):
         order = raw_order
@@ -821,10 +868,13 @@ def resume_order(code: str):
     if not owner:
         owner = secrets.token_hex(16)
         session[SEAT_OWNER_KEY] = owner
+    sold_store = _sold_seats()
     for raw in order.get("items", []):
         item = CartItem.from_dict(raw)
+        if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
+            continue
         if locks:
-            locks.acquire(item.key, owner)
+            locks.acquire(_lock_key_for_item(item), owner)
         cart.add(item)
     session[PENDING_CODE_KEY] = order["code"]
     return redirect(url_for("checkout.index"))

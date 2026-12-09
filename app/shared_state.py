@@ -30,11 +30,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, MutableMapping
+import json
 import secrets
 import threading
 import time
 
-from flask import current_app, session
+from flask import current_app, has_app_context, has_request_context, session
+
+from .db import get_connection, init_db, resolve_db_path, transaction
 
 CART_SESSION_KEY = "tiketpov_cart"
 MAX_CART_ITEMS = 6          # cookie session Flask dibatasi ±4 KB; pindah ke DB bila perlu lebih
@@ -243,6 +246,7 @@ class CartItem:
     category: str
     price: int
     pov: dict[str, Any] = field(default_factory=dict)
+    screening_key: str = ""
 
     @property
     def key(self) -> str:
@@ -262,14 +266,29 @@ class CartItem:
             category=str(data.get("category", "")),
             price=int(data.get("price", 0)),
             pov=dict(data.get("pov") or {}),
+            screening_key=str(data.get("screening_key", "")),
         )
 
 
-class Cart:
-    """Pembungkus keranjang di session. Pakai: `Cart().add(item)` / `Cart().items()`."""
+def _active_db_path() -> str | None:
+    """Kembalikan path DB bila berada di dalam Flask app context yang terkonfigurasi."""
+    if not has_app_context():
+        return None
+    return resolve_db_path(current_app)
 
-    def __init__(self, store: MutableMapping[str, Any] | None = None) -> None:
+
+class Cart:
+    """Pembungkus keranjang (persisten di SQLite saat app context aktif, fallback ke dict/session)."""
+
+    def __init__(self, store: MutableMapping[str, Any] | None = None, db_path: str | None = None) -> None:
+        self._explicit_store = store is not None
         self._store = session if store is None else store
+        self._db_path = db_path if db_path is not None else (None if self._explicit_store else _active_db_path())
+        if self._db_path and not self._explicit_store and has_request_context():
+            init_db(self._db_path)
+
+    def _use_db(self) -> bool:
+        return bool(self._db_path and not self._explicit_store and has_request_context())
 
     def _raw(self) -> list[dict[str, Any]]:
         raw = self._store.get(CART_SESSION_KEY, [])
@@ -281,10 +300,40 @@ class Cart:
             self._store.modified = True     # type: ignore[attr-defined]
 
     def items(self) -> list[CartItem]:
+        if self._use_db():
+            owner = active_order_owner()
+            with get_connection(self._db_path) as conn:
+                rows = conn.execute(
+                    "SELECT payload_json FROM cart_items WHERE owner_key = ? ORDER BY position ASC",
+                    (owner,),
+                ).fetchall()
+            return [CartItem.from_dict(json.loads(r["payload_json"])) for r in rows]
         return [CartItem.from_dict(entry) for entry in self._raw() if isinstance(entry, dict)]
 
     def add(self, item: CartItem) -> str:
         """Mengembalikan 'added', 'exists' (kursi sudah ada), atau 'full'."""
+        if self._use_db():
+            owner = active_order_owner()
+            payload = json.dumps(item.to_dict(), ensure_ascii=False)
+            now_ts = time.time()
+            with transaction(self._db_path) as conn:
+                rows = conn.execute(
+                    "SELECT item_key, position FROM cart_items WHERE owner_key = ? ORDER BY position ASC",
+                    (owner,),
+                ).fetchall()
+                if any(row["item_key"] == item.key for row in rows):
+                    return "exists"
+                if len(rows) >= MAX_CART_ITEMS:
+                    return "full"
+                next_pos = (max((int(row["position"]) for row in rows), default=-1) + 1)
+                conn.execute(
+                    """
+                    INSERT INTO cart_items (owner_key, item_key, screening_key, payload_json, position, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (owner, item.key, item.screening_key, payload, next_pos, now_ts),
+                )
+            return "added"
         items = self.items()
         if any(existing.key == item.key for existing in items):
             return "exists"
@@ -294,6 +343,21 @@ class Cart:
         return "added"
 
     def remove(self, index: int) -> bool:
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                rows = conn.execute(
+                    "SELECT item_key FROM cart_items WHERE owner_key = ? ORDER BY position ASC",
+                    (owner,),
+                ).fetchall()
+                if not 0 <= index < len(rows):
+                    return False
+                target_key = rows[index]["item_key"]
+                conn.execute(
+                    "DELETE FROM cart_items WHERE owner_key = ? AND item_key = ?",
+                    (owner, target_key),
+                )
+            return True
         items = self.items()
         if not 0 <= index < len(items):
             return False
@@ -302,10 +366,23 @@ class Cart:
         return True
 
     def clear(self) -> None:
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                conn.execute("DELETE FROM cart_items WHERE owner_key = ?", (owner,))
+            return
         self._save([])
 
     @property
     def count(self) -> int:
+        if self._use_db():
+            owner = active_order_owner()
+            with get_connection(self._db_path) as conn:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM cart_items WHERE owner_key = ?",
+                    (owner,),
+                ).fetchone()
+            return int(row["cnt"]) if row else 0
         return len(self._raw())
 
     @property
@@ -350,21 +427,138 @@ def active_order_owner() -> str:
 
 
 class OrderStore:
-    """Penyimpan daftar pesanan sementara (PENDING, PAID, CANCELLED, EXPIRED) per pemilik."""
+    """Penyimpan daftar pesanan persisten di SQLite (dengan fallback memori bila `db_path=None`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, db_path: str | None = None) -> None:
+        self.db_path = db_path
         self._guard = threading.Lock()
         self._orders: dict[str, list[dict[str, Any]]] = {}
+        if self.db_path:
+            init_db(self.db_path)
 
     @staticmethod
-    def _expire_if_needed(entry: dict[str, Any], now_ts: float) -> None:
+    def _expire_if_needed(entry: dict[str, Any], now_ts: float) -> bool:
         if entry.get("status") == "PENDING" and float(entry.get("expires_ts", 0)) <= now_ts:
             entry["status"] = "EXPIRED"
             entry.setdefault("cancelled_at", time.strftime("%d %b %Y · %H.%M WIB"))
             entry.setdefault("cancel_reason", "Batas waktu pembayaran berakhir")
+            return True
+        return False
+
+    @staticmethod
+    def _row_to_order(row) -> dict[str, Any]:
+        order: dict[str, Any] = {
+            "code": row["code"],
+            "status": row["status"],
+            "mode": row["mode"],
+            "created_at": row["created_at"],
+            "buyer": json.loads(row["buyer_json"]),
+            "attendees": json.loads(row["attendees_json"]),
+            "method_key": row["method_key"],
+            "method": row["method"],
+            "payment_kind": row["payment_kind"],
+            "payment_code": row["payment_code"],
+            "deeplink": row["deeplink"],
+            "items": json.loads(row["items_json"]),
+            "addons": json.loads(row["addons_json"]),
+            "merch_items": json.loads(row["merch_items_json"]),
+            "shipping_address": json.loads(row["shipping_address_json"]) if row["shipping_address_json"] else None,
+            "totals": json.loads(row["totals_json"]),
+            "viz_href": row["viz_href"],
+        }
+        if row["expires_ts"] is not None:
+            order["expires_ts"] = float(row["expires_ts"])
+        if row["paid_at"]:
+            order["paid_at"] = row["paid_at"]
+        if row["cancelled_at"]:
+            order["cancelled_at"] = row["cancelled_at"]
+        if row["cancel_reason"]:
+            order["cancel_reason"] = row["cancel_reason"]
+        return order
+
+    def _expire_db_rows(self, conn, owner: str, now_ts: float) -> None:
+        conn.execute(
+            """
+            UPDATE orders
+            SET status = 'EXPIRED',
+                cancelled_at = COALESCE(cancelled_at, ?),
+                cancel_reason = COALESCE(cancel_reason, 'Batas waktu pembayaran berakhir')
+            WHERE owner_key = ? AND status = 'PENDING' AND expires_ts IS NOT NULL AND expires_ts <= ?
+            """,
+            (time.strftime("%d %b %Y · %H.%M WIB"), owner, now_ts),
+        )
 
     def upsert(self, owner: str, order: dict[str, Any]) -> dict[str, Any]:
         copy = dict(order)
+        if self.db_path:
+            now_ts = time.time()
+            with transaction(self.db_path) as conn:
+                existing = conn.execute(
+                    "SELECT created_ts FROM orders WHERE code = ?",
+                    (str(copy.get("code", "")),),
+                ).fetchone()
+                created_ts = float(existing["created_ts"]) if existing else now_ts
+                conn.execute(
+                    """
+                    INSERT INTO orders (
+                        code, owner_key, status, mode, created_at, created_ts, expires_ts,
+                        paid_at, cancelled_at, cancel_reason, buyer_json, attendees_json,
+                        method_key, method, payment_kind, payment_code, deeplink,
+                        items_json, addons_json, merch_items_json, shipping_address_json,
+                        totals_json, viz_href
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(code) DO UPDATE SET
+                        owner_key = excluded.owner_key,
+                        status = excluded.status,
+                        mode = excluded.mode,
+                        created_at = excluded.created_at,
+                        expires_ts = excluded.expires_ts,
+                        paid_at = excluded.paid_at,
+                        cancelled_at = excluded.cancelled_at,
+                        cancel_reason = excluded.cancel_reason,
+                        buyer_json = excluded.buyer_json,
+                        attendees_json = excluded.attendees_json,
+                        method_key = excluded.method_key,
+                        method = excluded.method,
+                        payment_kind = excluded.payment_kind,
+                        payment_code = excluded.payment_code,
+                        deeplink = excluded.deeplink,
+                        items_json = excluded.items_json,
+                        addons_json = excluded.addons_json,
+                        merch_items_json = excluded.merch_items_json,
+                        shipping_address_json = excluded.shipping_address_json,
+                        totals_json = excluded.totals_json,
+                        viz_href = excluded.viz_href
+                    """,
+                    (
+                        str(copy.get("code", "")),
+                        owner,
+                        str(copy.get("status", "PENDING")),
+                        str(copy.get("mode", "ticket")),
+                        str(copy.get("created_at", "")),
+                        created_ts,
+                        float(copy["expires_ts"]) if copy.get("expires_ts") is not None else None,
+                        copy.get("paid_at"),
+                        copy.get("cancelled_at"),
+                        copy.get("cancel_reason"),
+                        json.dumps(copy.get("buyer") or {}, ensure_ascii=False),
+                        json.dumps(copy.get("attendees") or [], ensure_ascii=False),
+                        str(copy.get("method_key", "")),
+                        str(copy.get("method", "")),
+                        str(copy.get("payment_kind", "")),
+                        str(copy.get("payment_code", "")),
+                        str(copy.get("deeplink", "")),
+                        json.dumps(copy.get("items") or [], ensure_ascii=False),
+                        json.dumps(copy.get("addons") or [], ensure_ascii=False),
+                        json.dumps(copy.get("merch_items") or [], ensure_ascii=False),
+                        json.dumps(copy["shipping_address"], ensure_ascii=False)
+                        if copy.get("shipping_address") is not None
+                        else None,
+                        json.dumps(copy.get("totals") or {}, ensure_ascii=False),
+                        str(copy.get("viz_href", "")),
+                    ),
+                )
+            return dict(copy)
         with self._guard:
             bucket = self._orders.setdefault(owner, [])
             for idx, existing in enumerate(bucket):
@@ -372,11 +566,19 @@ class OrderStore:
                     bucket[idx] = copy
                     return dict(copy)
             bucket.insert(0, copy)
-            del bucket[50:]  # riwayat per pemilik dibatasi agar RAM tidak tumbuh tanpa batas
+            del bucket[50:]
             return dict(copy)
 
     def list_for(self, owner: str) -> list[dict[str, Any]]:
         now_ts = time.time()
+        if self.db_path:
+            with transaction(self.db_path) as conn:
+                self._expire_db_rows(conn, owner, now_ts)
+                rows = conn.execute(
+                    "SELECT * FROM orders WHERE owner_key = ? ORDER BY created_ts DESC",
+                    (owner,),
+                ).fetchall()
+            return [self._row_to_order(r) for r in rows]
         with self._guard:
             bucket = self._orders.get(owner, [])
             for entry in bucket:
@@ -385,6 +587,14 @@ class OrderStore:
 
     def find(self, owner: str, code: str) -> dict[str, Any] | None:
         now_ts = time.time()
+        if self.db_path:
+            with transaction(self.db_path) as conn:
+                self._expire_db_rows(conn, owner, now_ts)
+                row = conn.execute(
+                    "SELECT * FROM orders WHERE owner_key = ? AND code = ?",
+                    (owner, code),
+                ).fetchone()
+            return self._row_to_order(row) if row else None
         with self._guard:
             for entry in self._orders.get(owner, []):
                 if entry.get("code") == code:
@@ -399,6 +609,33 @@ class OrderStore:
         return None
 
     def update_status(self, owner: str, code: str, status: str, **fields: Any) -> dict[str, Any] | None:
+        if self.db_path:
+            with transaction(self.db_path) as conn:
+                row = conn.execute(
+                    "SELECT * FROM orders WHERE owner_key = ? AND code = ?",
+                    (owner, code),
+                ).fetchone()
+                if not row:
+                    return None
+                order = self._row_to_order(row)
+                order["status"] = status
+                order.update(fields)
+                conn.execute(
+                    """
+                    UPDATE orders
+                    SET status = ?, paid_at = ?, cancelled_at = ?, cancel_reason = ?
+                    WHERE owner_key = ? AND code = ?
+                    """,
+                    (
+                        status,
+                        order.get("paid_at"),
+                        order.get("cancelled_at"),
+                        order.get("cancel_reason"),
+                        owner,
+                        code,
+                    ),
+                )
+            return order
         with self._guard:
             for entry in self._orders.get(owner, []):
                 if entry.get("code") == code:
@@ -409,7 +646,12 @@ class OrderStore:
 
 
 def get_order_store() -> OrderStore:
-    return current_app.config.setdefault("ORDERS_STORE", OrderStore())
+    db_path = _active_db_path()
+    existing = current_app.config.get("ORDERS_STORE")
+    if existing is None:
+        existing = OrderStore(db_path=db_path)
+        current_app.config["ORDERS_STORE"] = existing
+    return existing
 
 
 # =========================================================================== #
@@ -548,12 +790,27 @@ DEFAULT_ADDRESSES: tuple[dict[str, Any], ...] = (
 
 
 class AddonCart:
-    """Keranjang Add-on F&B dan Merch yang diambil di venue (terikat timer kursi)."""
+    """Keranjang Add-on F&B dan Merch yang diambil di venue (persisten di SQLite)."""
 
-    def __init__(self, store: MutableMapping[str, Any] | None = None) -> None:
+    def __init__(self, store: MutableMapping[str, Any] | None = None, db_path: str | None = None) -> None:
+        self._explicit_store = store is not None
         self._store = session if store is None else store
+        self._db_path = db_path if db_path is not None else (None if self._explicit_store else _active_db_path())
+        if self._db_path and not self._explicit_store and has_request_context():
+            init_db(self._db_path)
+
+    def _use_db(self) -> bool:
+        return bool(self._db_path and not self._explicit_store and has_request_context())
 
     def _raw(self) -> dict[str, dict[str, Any]]:
+        if self._use_db():
+            owner = active_order_owner()
+            with get_connection(self._db_path) as conn:
+                rows = conn.execute(
+                    "SELECT item_id, qty, note FROM addon_cart_items WHERE owner_key = ?",
+                    (owner,),
+                ).fetchall()
+            return {row["item_id"]: {"qty": int(row["qty"]), "note": str(row["note"])} for row in rows}
         raw = self._store.get(ADDON_SESSION_KEY, {})
         return raw if isinstance(raw, dict) else {}
 
@@ -584,8 +841,34 @@ class AddonCart:
     def set_item(self, item_id: str, qty: int, note: str | None = None) -> bool:
         if item_id not in VENUE_ADDON_MAP:
             return False
-        raw = dict(self._raw())
         clean_qty = max(0, min(20, int(qty)))
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                if clean_qty == 0:
+                    conn.execute(
+                        "DELETE FROM addon_cart_items WHERE owner_key = ? AND item_id = ?",
+                        (owner, item_id),
+                    )
+                else:
+                    row = conn.execute(
+                        "SELECT note FROM addon_cart_items WHERE owner_key = ? AND item_id = ?",
+                        (owner, item_id),
+                    ).fetchone()
+                    prev_note = str(row["note"]) if row else ""
+                    clean_note = str(prev_note if note is None else note).strip()[:120]
+                    conn.execute(
+                        """
+                        INSERT INTO addon_cart_items (owner_key, item_id, qty, note)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(owner_key, item_id) DO UPDATE SET
+                            qty = excluded.qty,
+                            note = excluded.note
+                        """,
+                        (owner, item_id, clean_qty, clean_note),
+                    )
+            return True
+        raw = dict(self._raw())
         if clean_qty == 0:
             raw.pop(item_id, None)
         else:
@@ -596,6 +879,11 @@ class AddonCart:
         return True
 
     def clear(self) -> None:
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                conn.execute("DELETE FROM addon_cart_items WHERE owner_key = ?", (owner,))
+            return
         self._save({})
 
     @property
@@ -608,12 +896,27 @@ class AddonCart:
 
 
 class MerchCart:
-    """Keranjang Merchandise Fisik (Dikirim ke Rumah, bebas countdown kursi)."""
+    """Keranjang Merchandise Fisik (Dikirim ke Rumah, persisten di SQLite)."""
 
-    def __init__(self, store: MutableMapping[str, Any] | None = None) -> None:
+    def __init__(self, store: MutableMapping[str, Any] | None = None, db_path: str | None = None) -> None:
+        self._explicit_store = store is not None
         self._store = session if store is None else store
+        self._db_path = db_path if db_path is not None else (None if self._explicit_store else _active_db_path())
+        if self._db_path and not self._explicit_store and has_request_context():
+            init_db(self._db_path)
+
+    def _use_db(self) -> bool:
+        return bool(self._db_path and not self._explicit_store and has_request_context())
 
     def _raw(self) -> dict[str, int]:
+        if self._use_db():
+            owner = active_order_owner()
+            with get_connection(self._db_path) as conn:
+                rows = conn.execute(
+                    "SELECT item_id, qty FROM merch_cart_items WHERE owner_key = ?",
+                    (owner,),
+                ).fetchall()
+            return {row["item_id"]: int(row["qty"]) for row in rows}
         raw = self._store.get(MERCH_SESSION_KEY, {})
         return raw if isinstance(raw, dict) else {}
 
@@ -635,6 +938,30 @@ class MerchCart:
     def add(self, item_id: str, delta: int = 1) -> bool:
         if item_id not in OFFICIAL_MERCH_MAP:
             return False
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                row = conn.execute(
+                    "SELECT qty FROM merch_cart_items WHERE owner_key = ? AND item_id = ?",
+                    (owner, item_id),
+                ).fetchone()
+                cur_qty = int(row["qty"]) if row else 0
+                next_qty = max(0, min(20, cur_qty + int(delta)))
+                if next_qty == 0:
+                    conn.execute(
+                        "DELETE FROM merch_cart_items WHERE owner_key = ? AND item_id = ?",
+                        (owner, item_id),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO merch_cart_items (owner_key, item_id, qty)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(owner_key, item_id) DO UPDATE SET qty = excluded.qty
+                        """,
+                        (owner, item_id, next_qty),
+                    )
+            return True
         raw = dict(self._raw())
         next_qty = max(0, min(20, int(raw.get(item_id, 0)) + int(delta)))
         if next_qty == 0:
@@ -647,8 +974,26 @@ class MerchCart:
     def set_qty(self, item_id: str, qty: int) -> bool:
         if item_id not in OFFICIAL_MERCH_MAP:
             return False
-        raw = dict(self._raw())
         clean_qty = max(0, min(20, int(qty)))
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                if clean_qty == 0:
+                    conn.execute(
+                        "DELETE FROM merch_cart_items WHERE owner_key = ? AND item_id = ?",
+                        (owner, item_id),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO merch_cart_items (owner_key, item_id, qty)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(owner_key, item_id) DO UPDATE SET qty = excluded.qty
+                        """,
+                        (owner, item_id, clean_qty),
+                    )
+            return True
+        raw = dict(self._raw())
         if clean_qty == 0:
             raw.pop(item_id, None)
         else:
@@ -657,6 +1002,11 @@ class MerchCart:
         return True
 
     def clear(self) -> None:
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                conn.execute("DELETE FROM merch_cart_items WHERE owner_key = ?", (owner,))
+            return
         self._save({})
 
     @property
@@ -673,12 +1023,54 @@ class MerchCart:
 
 
 class AddressBook:
-    """Buku alamat pengiriman fisik untuk pesanan merchandise."""
+    """Buku alamat pengiriman fisik (persisten di SQLite per pengguna)."""
 
-    def __init__(self, store: MutableMapping[str, Any] | None = None) -> None:
+    def __init__(self, store: MutableMapping[str, Any] | None = None, db_path: str | None = None) -> None:
+        self._explicit_store = store is not None
         self._store = session if store is None else store
+        self._db_path = db_path if db_path is not None else (None if self._explicit_store else _active_db_path())
+        if self._db_path and not self._explicit_store and has_request_context():
+            init_db(self._db_path)
+
+    def _use_db(self) -> bool:
+        return bool(self._db_path and not self._explicit_store and has_request_context())
 
     def list(self) -> list[dict[str, Any]]:
+        if self._use_db():
+            owner = active_order_owner()
+            with get_connection(self._db_path) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, tag, label, recipient, phone, street, city, coords, is_default
+                    FROM user_addresses
+                    WHERE owner_key = ?
+                    ORDER BY created_at ASC
+                    """,
+                    (owner,),
+                ).fetchall()
+            custom_list = [
+                {
+                    "id": row["id"],
+                    "tag": row["tag"],
+                    "label": row["label"],
+                    "recipient": row["recipient"],
+                    "phone": row["phone"],
+                    "street": row["street"],
+                    "city": row["city"],
+                    "coords": row["coords"],
+                    "is_default": bool(row["is_default"]),
+                }
+                for row in rows
+            ]
+            combined = [dict(a, is_default=False) for a in DEFAULT_ADDRESSES] + custom_list
+            session_default = str(self._store.get(ADDRESS_DEFAULT_SESSION_KEY) or "")
+            has_db_default = any(a["is_default"] for a in custom_list)
+            if not has_db_default:
+                target_id = session_default if any(a["id"] == session_default for a in combined) else DEFAULT_ADDRESSES[0]["id"]
+                for addr in combined:
+                    addr["is_default"] = addr["id"] == target_id
+            return combined
+
         custom = self._store.get(ADDRESS_SESSION_KEY, [])
         custom_list = [dict(a) for a in custom if isinstance(a, dict)] if isinstance(custom, list) else []
         combined = [dict(a) for a in DEFAULT_ADDRESSES] + custom_list
@@ -697,6 +1089,18 @@ class AddressBook:
     def set_default(self, addr_id: str) -> bool:
         if not any(a["id"] == addr_id for a in self.list()):
             return False
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                conn.execute("UPDATE user_addresses SET is_default = 0 WHERE owner_key = ?", (owner,))
+                conn.execute(
+                    "UPDATE user_addresses SET is_default = 1 WHERE owner_key = ? AND id = ?",
+                    (owner, addr_id),
+                )
+            self._store[ADDRESS_DEFAULT_SESSION_KEY] = addr_id
+            if hasattr(self._store, "modified"):
+                self._store.modified = True  # type: ignore[attr-defined]
+            return True
         self._store[ADDRESS_DEFAULT_SESSION_KEY] = addr_id
         if hasattr(self._store, "modified"):
             self._store.modified = True  # type: ignore[attr-defined]
@@ -713,8 +1117,6 @@ class AddressBook:
         city: str,
         make_default: bool = True,
     ) -> dict[str, Any]:
-        custom = self._store.get(ADDRESS_SESSION_KEY, [])
-        custom_list = [dict(a) for a in custom if isinstance(a, dict)] if isinstance(custom, list) else []
         entry = {
             "id": f"addr-{secrets.token_hex(3)}",
             "tag": (tag or "Rumah").strip()[:20],
@@ -725,14 +1127,121 @@ class AddressBook:
             "city": city.strip()[:80],
             "coords": "-6.3689, 106.8317",
         }
+        if self._use_db():
+            owner = active_order_owner()
+            with transaction(self._db_path) as conn:
+                if make_default:
+                    conn.execute("UPDATE user_addresses SET is_default = 0 WHERE owner_key = ?", (owner,))
+                conn.execute(
+                    """
+                    INSERT INTO user_addresses
+                        (id, owner_key, tag, label, recipient, phone, street, city, coords, is_default, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        entry["id"],
+                        owner,
+                        entry["tag"],
+                        entry["label"],
+                        entry["recipient"],
+                        entry["phone"],
+                        entry["street"],
+                        entry["city"],
+                        entry["coords"],
+                        1 if make_default else 0,
+                        time.time(),
+                    ),
+                )
+            if make_default:
+                self._store[ADDRESS_DEFAULT_SESSION_KEY] = entry["id"]
+                if hasattr(self._store, "modified"):
+                    self._store.modified = True  # type: ignore[attr-defined]
+            return {**entry, "is_default": bool(make_default)}
+
+        custom = self._store.get(ADDRESS_SESSION_KEY, [])
+        custom_list = [dict(a) for a in custom if isinstance(a, dict)] if isinstance(custom, list) else []
         custom_list.append(entry)
-        # Keep cookie size bounded
         self._store[ADDRESS_SESSION_KEY] = custom_list[-4:]
         if make_default:
             self._store[ADDRESS_DEFAULT_SESSION_KEY] = entry["id"]
         if hasattr(self._store, "modified"):
             self._store.modified = True  # type: ignore[attr-defined]
         return entry
+
+
+def migrate_guest_state(sess_owner_token: str | None, user_email: str, db_path: str | None) -> None:
+    """Pindahkan keranjang, add-on, merch, alamat, dan pesanan tamu ke akun user saat login."""
+    if not sess_owner_token or not user_email or not db_path:
+        return
+    src_owner = f"sess:{sess_owner_token}"
+    dst_owner = f"user:{user_email.strip().lower()}"
+    if src_owner == dst_owner:
+        return
+    init_db(db_path)
+    with transaction(db_path) as conn:
+        # 1. Keranjang tiket (tetap hormati batas MAX_CART_ITEMS)
+        existing_count = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM cart_items WHERE owner_key = ?",
+            (dst_owner,),
+        ).fetchone()["cnt"]
+        src_items = conn.execute(
+            "SELECT item_key, screening_key, payload_json, position, updated_at FROM cart_items WHERE owner_key = ? ORDER BY position ASC",
+            (src_owner,),
+        ).fetchall()
+        max_pos_row = conn.execute(
+            "SELECT COALESCE(MAX(position), -1) AS mp FROM cart_items WHERE owner_key = ?",
+            (dst_owner,),
+        ).fetchone()
+        next_pos = int(max_pos_row["mp"]) + 1
+        for row in src_items:
+            already = conn.execute(
+                "SELECT 1 FROM cart_items WHERE owner_key = ? AND item_key = ?",
+                (dst_owner, row["item_key"]),
+            ).fetchone()
+            if already or existing_count >= MAX_CART_ITEMS:
+                continue
+            conn.execute(
+                """
+                INSERT INTO cart_items (owner_key, item_key, screening_key, payload_json, position, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (dst_owner, row["item_key"], row["screening_key"], row["payload_json"], next_pos, row["updated_at"]),
+            )
+            next_pos += 1
+            existing_count += 1
+        conn.execute("DELETE FROM cart_items WHERE owner_key = ?", (src_owner,))
+
+        # 2. Add-on F&B
+        for row in conn.execute("SELECT item_id, qty, note FROM addon_cart_items WHERE owner_key = ?", (src_owner,)).fetchall():
+            conn.execute(
+                """
+                INSERT INTO addon_cart_items (owner_key, item_id, qty, note)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(owner_key, item_id) DO UPDATE SET
+                    qty = MIN(20, addon_cart_items.qty + excluded.qty),
+                    note = CASE WHEN excluded.note != '' THEN excluded.note ELSE addon_cart_items.note END
+                """,
+                (dst_owner, row["item_id"], row["qty"], row["note"]),
+            )
+        conn.execute("DELETE FROM addon_cart_items WHERE owner_key = ?", (src_owner,))
+
+        # 3. Merchandise
+        for row in conn.execute("SELECT item_id, qty FROM merch_cart_items WHERE owner_key = ?", (src_owner,)).fetchall():
+            conn.execute(
+                """
+                INSERT INTO merch_cart_items (owner_key, item_id, qty)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_key, item_id) DO UPDATE SET
+                    qty = MIN(20, merch_cart_items.qty + excluded.qty)
+                """,
+                (dst_owner, row["item_id"], row["qty"]),
+            )
+        conn.execute("DELETE FROM merch_cart_items WHERE owner_key = ?", (src_owner,))
+
+        # 4. Alamat & Pesanan
+        conn.execute("UPDATE user_addresses SET owner_key = ? WHERE owner_key = ?", (dst_owner, src_owner))
+        conn.execute("UPDATE orders SET owner_key = ? WHERE owner_key = ?", (dst_owner, src_owner))
+        conn.execute("UPDATE sold_seats SET owner_key = ? WHERE owner_key = ?", (dst_owner, src_owner))
 
 
 def is_guest_checkout() -> bool:

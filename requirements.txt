@@ -5,3 +5,6 @@ Flask>=3.0,<4
 # Dependensi opsional-tapi-dipakai: membaca .env (GEMINI_API_KEY)
 python-dotenv>=1.0
 certifi
+
+# Validasi tiket SSO UI (CAS 2.0) ke sso.ui.ac.id
+requests>=2.31

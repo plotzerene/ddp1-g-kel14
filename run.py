@@ -40,6 +40,6 @@ if __name__ == "__main__":
         os.environ["TIKETPOV_PORT"] = str(port)
         if port != wanted:
             print(f" * Port {wanted} sedang dipakai, pindah ke port {port}.")
-        print(f" * TiketPOV siap di http://127.0.0.1:{port}")
+        print(f" * TiketPOV siap di http://localhost:{port}")
         print(f" * {app.config['ASSET_REPORT'].summary()}")
     app.run(host="127.0.0.1", port=port, debug=True)

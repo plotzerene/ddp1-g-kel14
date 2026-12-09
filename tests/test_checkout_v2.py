@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 from app import create_app
+from auth_helpers import login_as
 from app.blueprints.visualizer.models import get_venue
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,8 +25,11 @@ def read(rel: str) -> str:
 
 class CheckoutV2Tests(unittest.TestCase):
     def setUp(self):
-        self.client = create_app().test_client()
-        self.client.post("/auth/login", json={"email": "konser@example.com", "password": "password123"})
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        db_path = os.path.join(self._tmp.name, "checkout_v2.db")
+        self.client = create_app({"TESTING": True, "DATABASE_PATH": db_path}).test_client()
+        login_as(self.client, "konser@example.com")
         for seat in ("cat1:R1:S10", "cat1:R1:S11"):
             self.client.post("/visualizer/api/cart", json={"venue_id": "gbk-coldplay", "seat_id": seat})
 

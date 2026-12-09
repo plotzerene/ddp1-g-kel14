@@ -19,6 +19,15 @@ const fixed = (value, digits = 1) => Number(value).toFixed(digits);
 const venueUrl = (template, venueId) => template.replace('__VENUE__', encodeURIComponent(venueId));
 // Film pilihan dari landing: trailernya yang diputar di layar 3D dan judulnya yang masuk keranjang.
 const filmQuery = boot.film ? `?film=${encodeURIComponent(boot.film)}` : '';
+const layoutQuery = (() => {
+  const qs = new URLSearchParams();
+  if (boot.film) qs.set('film', boot.film);
+  if (boot.schedule && boot.schedule.cinema) qs.set('cinema', boot.schedule.cinema);
+  if (boot.schedule && boot.schedule.date) qs.set('date', boot.schedule.date);
+  if (boot.schedule && boot.schedule.time) qs.set('time', boot.schedule.time);
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+})();
 
 const state = {
   venueId: boot.venueId,
@@ -363,7 +372,7 @@ let wayfindingStep = 0;
 
 async function loadVenue(venueId, pushHistory = false) {
   if (scene) setVeil(true, 'Memuat venue…');
-  const layout = await api(venueUrl(boot.api.layout, venueId) + filmQuery);
+  const layout = await api(venueUrl(boot.api.layout, venueId) + layoutQuery);
   state.venueId = venueId;
   state.layout = layout;
   state.pov = null;
@@ -480,6 +489,7 @@ async function requestPov(mode = 'glide') {
       lens: state.lens,
       aspect: state.aspect,
       film: boot.film,
+      schedule: boot.schedule,
     }, controller.signal);
     if (controller.signal.aborted) return;
     state.pov = pov;
@@ -2075,6 +2085,7 @@ function initTikBuddy() {
         body_height_cm: state.body,
         front_height_cm: state.front,
         film: boot.film,
+        schedule: boot.schedule,
       });
       const best = data && data.recommendations && data.recommendations[0];
       if (!best) {

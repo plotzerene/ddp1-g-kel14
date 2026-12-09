@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 from app import create_app
+from auth_helpers import login_as, login_via_sso
 
 ROOT = Path(__file__).resolve().parents[1]
 DOUBLE_HYPHEN = "-" + "-"
@@ -22,9 +25,22 @@ def visible_text(html: str) -> str:
 class PagesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.client = create_app().test_client()
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.client = create_app({
+            "TESTING": True,
+            "DATABASE_PATH": os.path.join(cls._tmp.name, "pages_main.db"),
+        }).test_client()
         catalog = json.loads((ROOT / "movies_catalog.json").read_text(encoding="utf-8"))
         cls.movie_ids = [movie["id"] for movie in catalog["movies"]]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _fresh_app(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return create_app({"TESTING": True, "DATABASE_PATH": os.path.join(tmp.name, "pages.db")})
 
     def get_text(self, path: str) -> str:
         response = self.client.get(path)
@@ -118,12 +134,10 @@ class PagesTests(unittest.TestCase):
 
     @staticmethod
     def _login(client, email="penguji@example.com"):
-        resp = client.post("/auth/login", json={"email": email, "password": "password123"})
-        assert resp.status_code == 200
-        return resp
+        return login_as(client, email)
 
     def test_checkout_instruction_hidden_initially_and_code_separated_per_venue(self):
-        cinema_client = create_app().test_client()
+        cinema_client = self._fresh_app().test_client()
         add_cinema = cinema_client.post(
             "/visualizer/api/cart",
             json={"venue_id": "xxi-regular", "seat_id": "C6", "body_height_cm": 170},
@@ -148,7 +162,7 @@ class PagesTests(unittest.TestCase):
         self.assertIn("QR Code Tiket", cinema_ticket)
         self.assertNotIn("eticket__barcode-wrap", cinema_ticket)
 
-        concert_client = create_app().test_client()
+        concert_client = self._fresh_app().test_client()
         self._login(concert_client, "konser@example.com")
         add_concert = concert_client.post(
             "/visualizer/api/cart",
@@ -338,7 +352,7 @@ class PagesTests(unittest.TestCase):
 
         for path in ("/", "/home", "/intro", "/cart"):
             page_html = self.get_text(path)
-            self.assertIn("https://sso.ui.ac.id/cas2/login?service=", page_html)
+            self.assertIn("/auth/sso/login", page_html)
             self.assertNotIn('data-auth-view="sso"', page_html)
             self.assertNotIn('id="auth-sso-user"', page_html)
             self.assertNotIn('id="auth-sso-pass"', page_html)
@@ -422,7 +436,7 @@ class PagesTests(unittest.TestCase):
             resp.close()
 
     def test_cart_and_checkout_dual_routing_and_empty_state(self):
-        fresh = create_app().test_client()
+        fresh = self._fresh_app().test_client()
 
         # Navbar cart links to /cart from both base header and landing page.
         landing_html = fresh.get("/home").get_data(as_text=True)
@@ -554,7 +568,7 @@ class PagesTests(unittest.TestCase):
         self.assertIn('class="stepper__link is-disabled" aria-disabled="true"', stepper_slice)
         self.assertNotIn('href="/checkout/"', stepper_slice)
 
-        c = create_app().test_client()
+        c = self._fresh_app().test_client()
         self._login(c, "evans@example.com")
         layout = c.get("/visualizer/api/venues/xxi-regular/layout").get_json()
         free_seat = next(s["id"] for s in layout["seats"] if s["status"] == "available")
@@ -746,7 +760,7 @@ class PagesTests(unittest.TestCase):
         self.assertNotIn("-" * 2, promo_tpl)
 
     def test_master_modal_and_auth_guard_architecture(self):
-        app = create_app()
+        app = self._fresh_app()
         guest = app.test_client()
         layout = guest.get("/visualizer/api/venues/xxi-regular/layout").get_json()
         seat_one, seat_two = [s["id"] for s in layout["seats"] if s["status"] == "available"][:2]
@@ -768,15 +782,11 @@ class PagesTests(unittest.TestCase):
         self.assertEqual(cdata["conflict_seat_id"], seat_one)
         self.assertFalse(cdata["conflict_standing"])
 
-        # 3. Register + login + pending order creation + cancel actions + profile 3 tabs.
-        reg = guest.post("/auth/register", json={
-            "full_name": "Budi Mahasiswa",
-            "email": "budi@ui.ac.id",
-            "password": "password123",
-            "agree_terms": True,
-        })
-        self.assertEqual(reg.status_code, 200)
-        self.assertTrue(reg.get_json()["user"]["is_ui_student"])
+        # 3. Login SSO UI (CAS palsu) + pending order creation + cancel actions + profile 3 tabs.
+        login_via_sso(guest, "budi")
+        with guest.session_transaction() as sess:
+            self.assertTrue(sess["is_ui_student"])
+            self.assertEqual(sess["user_email"], "budi@ui.ac.id")
 
         pending = guest.post("/checkout/pending", json={
             "name": "Budi Mahasiswa",

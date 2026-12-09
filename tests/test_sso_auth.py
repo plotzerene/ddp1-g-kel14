@@ -1,49 +1,42 @@
 import os
+import sqlite3
 import tempfile
 import unittest
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import create_app
-from engines.auth_engine import AuthManager, AuthError, User
+from auth_helpers import login_via_sso
+from engines.auth_engine import AuthError, AuthManager, EmailTakenError, User
 
 
 class TestSSOAuth(unittest.TestCase):
     def setUp(self):
-        self.db_fd, self.db_path = tempfile.mkstemp(suffix=".db")
-        # LANGSUNG TUTUP FILE DESCRIPTOR AGAR WINDOWS TIDAK MENGUNCI FILE DATABASE
-        os.close(self.db_fd)
-        
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "sso_auth.db")
         self.auth = AuthManager(self.db_path)
-        
-        self.app = create_app()
-        self.app.config["TESTING"] = True
-        self.app.config["SECRET_KEY"] = "test-secret-key"
+        self.app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "test-secret-key",
+            "DATABASE_PATH": self.db_path,
+        })
         self.client = self.app.test_client()
 
     def tearDown(self):
-        if os.path.exists(self.db_path):
-            try:
-                os.remove(self.db_path)
-            except OSError:
-                pass
+        self.tmp_dir.cleanup()
 
     def test_01_db_table_creation(self):
         with self.auth._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users';")
-            row = cursor.fetchone()
+            row = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users';").fetchone()
             self.assertIsNotNone(row)
             self.assertEqual(row["name"], "users")
 
     def test_02_register_user_hashes_password(self):
-        user = self.auth.register_user("mahasiswa@ui.ac.id", "secret123", "Faiq Syadeno")
+        user = self.auth.register_user("faiq@gmail.com", "secret123", "Faiq Syadeno")
         self.assertIsInstance(user, User)
-        self.assertEqual(user.email, "mahasiswa@ui.ac.id")
+        self.assertEqual(user.email, "faiq@gmail.com")
 
         with self.auth._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT password_hash FROM users WHERE email = ?", ("mahasiswa@ui.ac.id",))
-            row = cursor.fetchone()
+            row = conn.execute("SELECT password_hash FROM users WHERE email = ?", ("faiq@gmail.com",)).fetchone()
             self.assertIsNotNone(row)
             self.assertNotEqual(row["password_hash"], "secret123")
             self.assertTrue(check_password_hash(row["password_hash"], "secret123"))
@@ -76,13 +69,8 @@ class TestSSOAuth(unittest.TestCase):
         self.auth.register_user("reset@gmail.com", "oldpassword123", "Reset User")
         token = self.auth.generate_reset_token("reset@gmail.com")
         self.assertIsNotNone(token)
-
-        result = self.auth.reset_password(token, "newpassword123")
-        self.assertTrue(result)
-
-        user = self.auth.login_user("reset@gmail.com", "newpassword123")
-        self.assertIsNotNone(user)
-
+        self.assertTrue(self.auth.reset_password(token, "newpassword123"))
+        self.assertIsNotNone(self.auth.login_user("reset@gmail.com", "newpassword123"))
         with self.assertRaises(AuthError):
             self.auth.reset_password(token, "anotherpassword123")
 
@@ -91,37 +79,75 @@ class TestSSOAuth(unittest.TestCase):
         self.assertFalse(self.auth.verify_sso_email("mhs@gmail.com"))
         self.assertFalse(self.auth.verify_sso_email("mhs@ui.ac.id.fake.com"))
 
-    def test_09_issue_otp_six_digits(self):
-        otp = self.auth.issue_otp("mhs@ui.ac.id")
-        self.assertEqual(len(otp), 6)
-        self.assertTrue(otp.isdigit())
+    def test_09_register_rejects_ui_email_and_never_self_grants_student(self):
+        with self.assertRaises(AuthError):
+            self.auth.register_user("budi@ui.ac.id", "password123", "Budi")
+        user = self.auth.register_user("budi@gmail.com", "password123", "Budi")
+        self.assertFalse(user.is_ui_student)
 
-    def test_10_validate_otp_one_time_use(self):
-        email = "mhs@ui.ac.id"
-        otp = self.auth.issue_otp(email)
-        self.assertFalse(self.auth.validate_otp(email, "000000"))
-        self.assertTrue(self.auth.validate_otp(email, otp))
-        self.assertFalse(self.auth.validate_otp(email, otp))
+    def test_10_duplicate_email_is_a_distinct_error(self):
+        self.auth.register_user("dup@gmail.com", "password123", "Dup")
+        with self.assertRaises(EmailTakenError):
+            self.auth.register_user("DUP@gmail.com", "password456", "Dup 2")
+        self.assertEqual(self.auth.login_user("dup@gmail.com", "password123").email, "dup@gmail.com")
 
     def test_11_apply_student_discount(self):
-        base_price = 100000
-        discounted = self.auth.apply_student_discount(base_price, is_ui_student=True)
-        self.assertEqual(discounted, 85000)
+        self.assertEqual(self.auth.apply_student_discount(100000, is_ui_student=True), 85000)
+        self.assertEqual(self.auth.apply_student_discount(100000, is_ui_student=False), 100000)
 
-        no_discount = self.auth.apply_student_discount(base_price, is_ui_student=False)
-        self.assertEqual(no_discount, 100000)
+    def test_12_login_with_cas_creates_student_without_usable_password(self):
+        user = self.auth.login_with_cas("Budi.Santoso")
+        self.assertTrue(user.is_ui_student)
+        self.assertEqual(user.email, "budi.santoso@ui.ac.id")
+        self.assertEqual(user.name, "Budi Santoso")
+        again = self.auth.login_with_cas("budi.santoso")
+        self.assertEqual(again.user_id, user.user_id)
+        with self.assertRaises(AuthError):
+            self.auth.login_user("budi.santoso@ui.ac.id", "password123")
+        with self.assertRaises(AuthError):
+            self.auth.generate_reset_token("budi.santoso@ui.ac.id")
+        for bad in ("", "a b", "x@y", "../etc", "-x"):
+            with self.assertRaises(AuthError):
+                self.auth.login_with_cas(bad)
 
-    def test_12_flask_route_sso_session(self):
-        resp = self.client.post("/auth/sso/issue-otp", json={"email": "mhs@ui.ac.id"})
-        self.assertEqual(resp.status_code, 200)
-        otp_code = resp.get_json()["otp_code"]
+    def test_13_cas_login_voids_password_of_unverified_ui_account(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO users (email, password_hash, full_name, is_ui_student) VALUES (?, ?, ?, 0)",
+                ("squat@ui.ac.id", generate_password_hash("attacker-pass"), "Penyerobot"),
+            )
+        user = self.auth.login_with_cas("squat")
+        self.assertTrue(user.is_ui_student)
+        with sqlite3.connect(self.db_path) as conn:
+            stored = conn.execute("SELECT password_hash FROM users WHERE email = ?", ("squat@ui.ac.id",)).fetchone()[0]
+        self.assertFalse(check_password_hash(stored, "attacker-pass"))
 
-        resp_val = self.client.post("/auth/sso/validate-otp", json={"email": "mhs@ui.ac.id", "code": otp_code})
-        self.assertEqual(resp_val.status_code, 200)
-
+    def test_14_flask_sso_callback_sets_student_session(self):
+        login_via_sso(self.client, "mhs")
         with self.client.session_transaction() as sess:
             self.assertTrue(sess.get("is_ui_student"))
+            self.assertTrue(sess.get("sso_authenticated"))
             self.assertEqual(sess.get("user_email"), "mhs@ui.ac.id")
+
+    def test_15_old_simulated_endpoints_are_gone(self):
+        for path in ("/auth/sso/issue-otp", "/auth/sso/validate-otp", "/auth/sso/verify-otp"):
+            self.assertEqual(self.client.post(path, json={"email": "mhs@ui.ac.id"}).status_code, 404, path)
+        for path in ("/auth/sso/session", "/auth/sso/verify", "/auth/sso/callback"):
+            self.assertEqual(self.client.get(path + "?email=mhs@ui.ac.id").status_code, 404, path)
+        with self.client.session_transaction() as sess:
+            self.assertFalse(sess.get("is_ui_student"))
+
+    def test_16_http_register_login_conflicts_and_ui_email(self):
+        ok = self.client.post("/auth/register", json={"email": "a@gmail.com", "password": "password123"})
+        self.assertEqual(ok.status_code, 200)
+        dup = self.client.post("/auth/register", json={"email": "a@gmail.com", "password": "other-pass-1"})
+        self.assertEqual(dup.status_code, 409)
+        ui = self.client.post("/auth/register", json={"email": "x@ui.ac.id", "password": "password123"})
+        self.assertEqual(ui.status_code, 400)
+        fresh = self.app.test_client()
+        self.assertEqual(fresh.post("/auth/login", json={"email": "a@gmail.com", "password": "other-pass-1"}).status_code, 401)
+        self.assertEqual(fresh.post("/auth/login", json={"email": "a@gmail.com", "password": "password123"}).status_code, 200)
+        self.assertEqual(fresh.post("/auth/login", json={"email": "nobody@gmail.com", "password": "password123"}).status_code, 401)
 
 
 if __name__ == "__main__":
