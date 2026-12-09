@@ -31,7 +31,7 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY", DEV_SECRET_KEY),
-        MAX_CONTENT_LENGTH=1 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=4 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
@@ -61,6 +61,7 @@ def create_app(config: dict | None = None) -> Flask:
     from .blueprints.events import events_bp
     from .blueprints.intro import intro_bp
     from .blueprints.landing import landing_bp
+    from .blueprints.qris import qris_bp
     from .blueprints.visualizer import visualizer_bp
     from .blueprints.visualizer.routes import studio_pov
 
@@ -69,6 +70,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.register_blueprint(intro_bp)
     app.register_blueprint(events_bp)
     app.register_blueprint(landing_bp)
+    app.register_blueprint(qris_bp)
     app.register_blueprint(visualizer_bp, url_prefix="/visualizer")
     app.register_blueprint(checkout_bp)
     app.add_url_rule("/studio_pov/<event_id>", endpoint="studio_pov", view_func=studio_pov)

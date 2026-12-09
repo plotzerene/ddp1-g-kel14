@@ -97,7 +97,14 @@
           <strong class="num">{{ ord.totals.total | rupiah }}</strong>
           <div class="order-card__actions">
             {% if is_qris %}
-            <button type="button" class="btn btn--primary btn--sm" data-open-qris="{{ ord.code }}" data-qris-total="{{ ord.totals.total | rupiah }}">
+            <button type="button" class="btn btn--primary btn--sm"
+              data-open-qris="{{ ord.code }}"
+              data-qris-total="{{ ord.totals.total | rupiah }}"
+              data-qris-merchant="{{ ord.qris_merchant | default('NARARYA AHSAN RAJOINTAN,') }}"
+              data-qris-nmid="{{ ord.qris_nmid | default('ID1026492013218') }}"
+              data-qris-payload="{{ ord.qris_payload | default('') }}"
+              data-qris-svg-url="{{ ord.qris_svg_url | default(url_for('checkout.order_qris_svg', code=ord.code)) }}"
+              data-qris-png-url="{{ ord.qris_png_url | default(url_for('checkout.order_qris_png', code=ord.code, download=1)) }}">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-qr"/></svg>
               <span>Tampilkan QRIS</span>
             </button>
@@ -371,19 +378,21 @@
     <button type="button" class="btn btn--secondary btn--sm" id="profile-qris-close">Tutup</button>
   </div>
   <div class="qris-modal__body">
-    <div class="qris-preview" aria-label="QR Code Pembayaran QRIS">
-      <svg viewBox="0 0 21 21" width="176" height="176" role="img" aria-label="QR Code Pembayaran QRIS" shape-rendering="crispEdges">
-        <rect width="21" height="21" fill="#FFFFFF"/>
-        <path fill="#0F172A" d="M1 1h7v7H1zm1 1v5h5V2zm1 1h3v3H3zm10-2h7v7h-7zm1 1v5h5V2zm1 1h3v3h-3zM1 13h7v7H1zm1 1v5h5v-5zm1 1h3v3H3zm6-13h2v2H9zm0 4h1v2H9zm2 0h1v4h-1zm-2 4h3v2H9zm0 3h2v2H9zm3 0h2v1h-2zm2-4h2v2h-2zm2 0h2v1h-2zm2 1h2v2h-2zm-5 3h3v2h-3zm4 0h3v1h-3zm0 2h2v3h-2zm-4 1h3v2h-3zm-2 2h2v2h-2zm5 1h3v2h-3z"/>
-      </svg>
+    <div class="qris-preview" aria-label="QR Code Pembayaran QRIS Dinamis">
+      <img id="profile-qris-img" src="" width="200" height="200" alt="QR Code Pembayaran QRIS Dinamis">
     </div>
     <div class="qris-modal__meta">
-      <strong>titiket.com Digital Ticketing</strong>
-      <span>NMID: ID1020304050607</span>
+      <span class="qris-dynamic-pill">QRIS Dinamis &middot; Nominal Otomatis</span>
+      <strong id="profile-qris-merchant">NARARYA AHSAN RAJOINTAN,</strong>
+      <span id="profile-qris-nmid">NMID: ID1026492013218</span>
       <span>No. Pesanan: <b class="num" id="profile-qris-code"></b></span>
       <span>Total: <b class="num" id="profile-qris-total"></b></span>
     </div>
-    <p class="qris-modal__hint">Pindai kode QR di aplikasi bank atau dompet digital Anda, lalu lanjutkan pembayaran.</p>
+    <div class="qris-actions">
+      <button type="button" class="btn btn--secondary btn--sm" id="profile-qris-copy">Salin Payload QRIS</button>
+      <a class="btn btn--primary btn--sm" id="profile-qris-download" href="#">Unduh PNG</a>
+    </div>
+    <p class="qris-modal__hint">Pindai kode QR dinamis ini di GoPay, BCA, Mandiri, BRI, BNI, DANA, atau ShopeePay — nominal tagihan terisi otomatis.</p>
   </div>
 </dialog>
 

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Konverter QRIS Statis ke Dinamis{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/qris.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="container qris-page">
+  <header class="qris-hero">
+    <div class="qris-hero__head">
+      <span class="qris-hero__eyebrow">EMVCo MPM TLV &middot; CRC-16/CCITT-FALSE</span>
+      <h1>Konverter QRIS Statis ke Dinamis</h1>
+      <p class="qris-hero__sub">
+        Ubah QRIS statis menjadi QRIS dinamis dengan nominal terkunci otomatis, opsi biaya layanan (Tag 55/56/57), dan inspeksi penuh struktur TLV EMVCo.
+      </p>
+    </div>
+    <div class="qris-hero__badges">
+      <span class="qris-badge qris-badge--teal">Tag 01: 11 &rarr; 12</span>
+      <span class="qris-badge">Tag 54: Nominal</span>
+      <span class="qris-badge">Tag 63: CRC16 Otomatis</span>
+    </div>
+  </header>
+
+  <div class="qris-grid">
+    {# Kolom Kiri: Input QRIS Statis + Pengaturan Nominal & Biaya #}
+    <section class="qris-card glass" aria-labelledby="qris-form-title">
+      <div class="qris-card__head">
+        <h2 id="qris-form-title">1. Sumber QRIS Statis &amp; Nominal</h2>
+        <button type="button" class="btn btn--secondary btn--sm" id="qris-reset-default" data-default-qris="{{ default_static_qris }}">
+          Pakai QRIS Default
+        </button>
+      </div>
+
+      <form id="qris-converter-form" class="qris-form" novalidate>
+        {% if can_scan_image %}
+        <div class="qris-upload" id="qris-upload-zone">
+          <input type="file" id="qris-image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          <div class="qris-upload__text">
+            <strong>Unggah Gambar QRIS Statis (PNG/JPG)</strong>
+            <span>Pindai otomatis payload QRIS dari poster GoPay, BCA, Mandiri, DANA, atau merchant lainnya.</span>
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm" id="qris-upload-btn">Pilih Gambar</button>
+        </div>
+        {% endif %}
+
+        <div class="field">
+          <div class="qris-field-row">
+            <label class="field__label" for="qris-static-input">Payload QRIS Statis (EMVCo)</label>
+            <span class="qris-status-pill" id="qris-source-status">CRC16 Valid</span>
+          </div>
+          <textarea id="qris-static-input" name="static_qris" class="input qris-textarea num" rows="4" spellcheck="false" required>{{ default_static_qris }}</textarea>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="qris-amount-input">Nominal Transaksi (Rp)</label>
+          <input id="qris-amount-input" name="amount" class="input num" type="number" min="1" step="1" value="{{ initial_amount }}" placeholder="Contoh: 50000" required>
+          <div class="qris-presets" role="group" aria-label="Preset nominal cepat">
+            {% for preset in [10000, 25000, 50000, 100000, 250000] %}
+            <button type="button" class="qris-preset-btn num" data-qris-preset="{{ preset }}">{{ preset | rupiah }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="qris-row-2">
+          <div class="field">
+            <label class="field__label" for="qris-fee-type">Biaya Layanan / Tip (Opsional)</label>
+            <select id="qris-fee-type" name="fee_type" class="select">
+              <option value="none" selected>Tanpa Biaya (Paling Kompatibel)</option>
+              <option value="fixed">Biaya Tetap · Rupiah (Tag 56)</option>
+              <option value="percent">Persentase · % (Tag 57)</option>
+              <option value="tip">Tanya Tip di Aplikasi (Tag 55=01)</option>
+            </select>
+          </div>
+          <div class="field" id="qris-fee-value-wrap" hidden>
+            <label class="field__label" for="qris-fee-value" id="qris-fee-value-label">Nilai Biaya</label>
+            <input id="qris-fee-value" name="fee_value" class="input num" type="text" inputmode="decimal" placeholder="Contoh: 2500">
+          </div>
+        </div>
+
+        <details class="qris-advanced">
+          <summary>Opsi Lanjutan (Tag 62 · Referensi / Nomor Tagihan)</summary>
+          <p class="qris-advanced__note">
+            Kosongkan bagian ini untuk mempertahankan Tag 62 bawaan merchant agar kompatibel di semua aplikasi bank (GoPay, BCA, Mandiri, BRI, BNI).
+          </p>
+          <div class="qris-row-2">
+            <div class="field">
+              <label class="field__label" for="qris-ref-input">Reference Label (62.05)</label>
+              <input id="qris-ref-input" name="reference_label" class="input" type="text" maxlength="25" placeholder="Contoh: INV-2026-001">
+            </div>
+            <div class="field">
+              <label class="field__label" for="qris-bill-input">Bill Number (62.01)</label>
+              <input id="qris-bill-input" name="bill_number" class="input" type="text" maxlength="25" placeholder="Contoh: TP-9912A">
+            </div>
+          </div>
+        </details>
+
+        <p class="qris-error" id="qris-error-box" role="alert" hidden></p>
+
+        <button type="submit" class="btn btn--primary qris-submit" id="qris-convert-btn">
+          Buat QRIS Dinamis
+        </button>
+      </form>
+    </section>
+
+    {# Kolom Kanan: Pratinjau QRIS Dinamis + Aksi Unduh/Salin #}
+    <section class="qris-card glass qris-output" aria-labelledby="qris-output-title">
+      <div class="qris-card__head">
+        <h2 id="qris-output-title">2. Hasil QRIS Dinamis</h2>
+        <span class="qris-status-pill qris-status-pill--ok" id="qris-crc-badge">CRC {{ initial_parsed.crc }} &middot; Valid</span>
+      </div>
+
+      <div class="qris-stage">
+        <div class="qris-plate" id="qris-svg-host" aria-label="Kode QR QRIS Dinamis siap pindai">
+          {{ initial_svg | safe }}
+        </div>
+        <div class="qris-meta-summary">
+          <strong class="qris-merchant" id="qris-out-merchant">{{ initial_parsed.merchant_name }}</strong>
+          <span class="qris-meta-line" id="qris-out-nmid">NMID: {{ initial_parsed.nmid }}</span>
+          <span class="qris-meta-line" id="qris-out-location">{{ initial_parsed.merchant_city }} &middot; {{ initial_parsed.acquirer_name }} ({{ initial_parsed.merchant_criteria }})</span>
+          <div class="qris-amount-pill num" id="qris-out-amount">{{ initial_amount | rupiah }}</div>
+        </div>
+      </div>
+
+      <div class="qris-out-actions">
+        <button type="button" class="btn btn--secondary btn--sm" id="qris-copy-btn">Salin String Dinamis</button>
+        <button type="button" class="btn btn--primary btn--sm" id="qris-dl-png">Unduh PNG</button>
+        <button type="button" class="btn btn--secondary btn--sm" id="qris-dl-svg">Unduh SVG</button>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="qris-dynamic-output">String Payload QRIS Dinamis</label>
+        <textarea id="qris-dynamic-output" class="input qris-textarea qris-textarea--out num" rows="3" readonly>{{ initial_dynamic_qris }}</textarea>
+      </div>
+    </section>
+  </div>
+
+  {# Inspektor Struktur EMVCo TLV #}
+  <section class="qris-card glass qris-tlv-card" aria-labelledby="qris-tlv-title">
+    <div class="qris-card__head">
+      <h2 id="qris-tlv-title">Inspektor Tag EMVCo TLV</h2>
+      <span class="qris-meta-line" id="qris-tlv-count">{{ initial_parsed.tags | length }} tag terbaca</span>
+    </div>
+    <div class="qris-tlv-wrap">
+      <table class="qris-tlv-table">
+        <thead>
+          <tr>
+            <th>Tag</th>
+            <th>Nama Bidang EMVCo</th>
+            <th>Panjang</th>
+            <th>Nilai</th>
+          </tr>
+        </thead>
+        <tbody id="qris-tlv-body">
+          {% for t in initial_parsed.tags %}
+          <tr class="{% if t.tag in ('01', '54', '55', '56', '57', '63') %}is-dynamic-tag{% endif %}">
+            <td class="num"><code>{{ t.tag }}</code></td>
+            <td>{{ t.name }}</td>
+            <td class="num">{{ '%02d' | format(t.length) }}</td>
+            <td class="qris-tlv-val num"><code>{{ t.value }}</code></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/qris_converter.js') }}" defer></script>
+{% endblock %}

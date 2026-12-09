@@ -387,15 +387,22 @@
         </div>
 
         <div class="payment-inst__qris-box" id="inst-qris-box" hidden>
-          <div class="qris-preview" aria-label="QR Code Pembayaran QRIS">
-            <svg viewBox="0 0 21 21" width="128" height="128" role="img" aria-label="QR Code Pembayaran QRIS" shape-rendering="crispEdges">
-              <rect width="21" height="21" fill="#FFFFFF"/>
-              <path fill="#0F172A" d="M1 1h7v7H1zm1 1v5h5V2zm1 1h3v3H3zm10-2h7v7h-7zm1 1v5h5V2zm1 1h3v3h-3zM1 13h7v7H1zm1 1v5h5v-5zm1 1h3v3H3zm6-13h2v2H9zm0 4h1v2H9zm2 0h1v4h-1zm-2 4h3v2H9zm0 3h2v2H9zm3 0h2v1h-2zm2-4h2v2h-2zm2 0h2v1h-2zm2 1h2v2h-2zm-5 3h3v2h-3zm4 0h3v1h-3zm0 2h2v3h-2zm-4 1h3v2h-3zm-2 2h2v2h-2zm5 1h3v2h-3z"/>
-            </svg>
+          <div class="qris-preview" id="inst-qris-preview" aria-label="QR Code Pembayaran QRIS Dinamis">
+            {{ qris_info.svg | safe }}
           </div>
           <div class="payment-inst__qris-meta">
-            <strong>titiket.com Digital Ticketing</strong>
-            <span>NMID: ID1020304050607</span>
+            <span class="qris-dynamic-pill">QRIS Dinamis &middot; Nominal Terkunci</span>
+            <strong id="inst-qris-merchant">{{ qris_info.merchant_name }}</strong>
+            <span id="inst-qris-nmid">NMID: {{ qris_info.nmid }}{% if qris_info.merchant_city %} &middot; {{ qris_info.merchant_city }}{% endif %}</span>
+            <span>Nominal: <b class="num" id="inst-qris-amount">{{ totals.total | rupiah }}</b></span>
+            <div class="qris-actions">
+              <button type="button" class="btn btn--secondary btn--sm" id="copy-qris-btn" data-qris-payload="{{ qris_info.payload }}">
+                <svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span id="copy-qris-label">Salin Payload QRIS</span>
+              </button>
+              <a class="btn btn--secondary btn--sm" id="inst-qris-download" href="{% if pending_order and pending_order.method_key == 'qris' %}{{ url_for('checkout.order_qris_png', code=pending_order.code, download=1) }}{% else %}#{% endif %}" {% if not (pending_order and pending_order.method_key == 'qris') %}hidden{% endif %}>Unduh PNG</a>
+            </div>
+            <span class="copy-toast" id="qris-copy-toast" hidden role="status">&#10003; Payload QRIS dinamis disalin</span>
           </div>
         </div>
 
@@ -468,7 +475,7 @@
                   {# 1. QRIS Instan #}
                   <div class="pay-tile is-open" data-pay-group="qris">
                     <label class="pay-tile__head">
-                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="ID1020304050607" data-logo="{{ url_for('static', filename='reference_assets/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
+                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="{{ qris_info.nmid }}" data-logo="{{ url_for('static', filename='reference_assets/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
                       <span class="pay-tile__title">
                         <strong>QRIS Instan</strong>
                       </span>

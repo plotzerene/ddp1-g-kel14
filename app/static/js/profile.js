@@ -42,10 +42,45 @@
   document.addEventListener('click', async function (event) {
     var qrisBtn = event.target.closest('[data-open-qris]');
     if (qrisBtn && qrisModal) {
-      document.getElementById('profile-qris-code').textContent = qrisBtn.getAttribute('data-open-qris');
-      document.getElementById('profile-qris-total').textContent = qrisBtn.getAttribute('data-qris-total') || '';
+      var qrisCode = qrisBtn.getAttribute('data-open-qris') || '';
+      var qrisTotal = qrisBtn.getAttribute('data-qris-total') || '';
+      var qrisMerchant = qrisBtn.getAttribute('data-qris-merchant') || 'Merchant QRIS';
+      var qrisNmid = qrisBtn.getAttribute('data-qris-nmid') || '';
+      var qrisPayload = qrisBtn.getAttribute('data-qris-payload') || '';
+      var qrisSvgUrl = qrisBtn.getAttribute('data-qris-svg-url') || ('/checkout/qris/' + encodeURIComponent(qrisCode) + '.svg');
+      var qrisPngUrl = qrisBtn.getAttribute('data-qris-png-url') || ('/checkout/qris/' + encodeURIComponent(qrisCode) + '.png?download=1');
+
+      document.getElementById('profile-qris-code').textContent = qrisCode;
+      document.getElementById('profile-qris-total').textContent = qrisTotal;
+      var merchantEl = document.getElementById('profile-qris-merchant');
+      if (merchantEl) merchantEl.textContent = qrisMerchant;
+      var nmidEl = document.getElementById('profile-qris-nmid');
+      if (nmidEl) nmidEl.textContent = qrisNmid ? ('NMID: ' + qrisNmid) : '';
+      var imgEl = document.getElementById('profile-qris-img');
+      if (imgEl) imgEl.src = qrisSvgUrl;
+      var dlEl = document.getElementById('profile-qris-download');
+      if (dlEl) dlEl.href = qrisPngUrl;
+      var copyBtn = document.getElementById('profile-qris-copy');
+      if (copyBtn) {
+        copyBtn.setAttribute('data-qris-payload', qrisPayload);
+        copyBtn.textContent = 'Salin Payload QRIS';
+      }
       if (typeof qrisModal.showModal === 'function') qrisModal.showModal();
       else qrisModal.setAttribute('open', '');
+      return;
+    }
+
+    var profileQrisCopy = event.target.closest('#profile-qris-copy');
+    if (profileQrisCopy) {
+      var payloadText = profileQrisCopy.getAttribute('data-qris-payload') || '';
+      if (payloadText && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payloadText).then(function () {
+          profileQrisCopy.textContent = 'Payload Tersalin ✓';
+          window.setTimeout(function () {
+            profileQrisCopy.textContent = 'Salin Payload QRIS';
+          }, 2000);
+        });
+      }
       return;
     }
     var openBtn = event.target.closest('[data-open-eticket]');

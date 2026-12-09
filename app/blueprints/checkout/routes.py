@@ -11,7 +11,15 @@ from datetime import datetime
 
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
 from ...db import SeatAlreadySoldError, SoldSeatStore, make_screening_key, resolve_db_path
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, session, url_for
+
+from engines.qris import (
+    QrisError,
+    get_configured_static_qris,
+    parse_qris,
+    static_to_dynamic,
+)
+from engines.qrcode_svg import render_qr_png, render_qr_svg
 
 from ...shared_state import (
     VENUE_ADDONS,
@@ -64,7 +72,7 @@ PAYMENT_GROUPS: list[dict] = [
     {
         "title": "QRIS & Dompet Digital",
         "channels": [
-            {"key": "qris", "label": "QRIS Instan", "logo": "qris.png", "kind": "qris", "code": "ID1020304050607"},
+            {"key": "qris", "label": "QRIS Instan", "logo": "qris.png", "kind": "qris", "code": "ID1026492013218"},
             {"key": "gopay", "label": "GoPay", "logo": "gopay.png", "kind": "ewallet", "code": "0812 9940 1120", "deeplink": "gojek://gopay/merchanttransfer?ref=titiket"},
             {"key": "ovo", "label": "OVO", "logo": "ovo.png", "kind": "ewallet", "code": "0812 9940 1120", "deeplink": "ovo://payment/titiket"},
             {"key": "shopeepay", "label": "ShopeePay", "logo": "shopeepay.png", "kind": "ewallet", "code": "89308 1299 40112", "deeplink": "shopeeid://pay?merchant=titiket"},
@@ -451,6 +459,44 @@ def _lock_remaining_seconds(items: list[CartItem]) -> int:
     return min(remaining) if remaining else 600
 
 
+def _build_qris_info(total_amount: int, *, order_code: str = "", existing_payload: str = "") -> dict:
+    """Build dynamic EMVCo QRIS payload, metadata, and crisp SVG for ``total_amount``."""
+    static_payload = get_configured_static_qris(current_app.config)
+    amount = max(0, int(total_amount or 0))
+    payload = ""
+    if existing_payload:
+        try:
+            existing_parsed = parse_qris(existing_payload, strict_crc=True)
+            if existing_parsed.is_dynamic and existing_parsed.amount == str(amount):
+                payload = existing_parsed.raw
+        except QrisError:
+            payload = ""
+    if not payload:
+        if amount > 0:
+            payload = static_to_dynamic(static_payload, amount)
+        else:
+            payload = static_payload
+    parsed = parse_qris(payload, strict_crc=True)
+    return {
+        "payload": parsed.raw,
+        "svg": render_qr_svg(
+            parsed.raw,
+            ec="M",
+            border=4,
+            size=184,
+            aria_label=f"QRIS Dinamis {parsed.merchant_name}",
+        ),
+        "merchant_name": parsed.merchant_name,
+        "merchant_city": parsed.merchant_city,
+        "nmid": parsed.nmid,
+        "acquirer_name": parsed.acquirer_name,
+        "amount": amount,
+        "is_dynamic": parsed.is_dynamic,
+        "crc": parsed.crc,
+        "order_code": order_code,
+    }
+
+
 def _render_checkout(values: dict | None = None, errors: dict | None = None, status: int = 200):
     items = Cart().items()
     addons = AddonCart().items()
@@ -478,6 +524,11 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
     is_concert_checkout = bool(items) and _ticket_venue_type(items[0]) == "concert"
     hero_event = get_event(items[0].event_id) if items else None
     hero_poster_url, poster_fallback_url = _resolve_event_poster(hero_event, is_concert_checkout)
+    qris_info = _build_qris_info(
+        int(totals.get("total", 0)),
+        order_code=str((pending_order or {}).get("code") or ""),
+        existing_payload=str((pending_order or {}).get("qris_payload") or ""),
+    )
     page = render_template(
         "checkout/checkout.html",
         items=items,
@@ -486,6 +537,7 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
         hero_poster_url=hero_poster_url,
         poster_fallback_url=poster_fallback_url,
         totals=totals,
+        qris_info=qris_info,
         addon_catalog=VENUE_ADDONS,
         selected_addons=addons,
         addon_subtotal=AddonCart().subtotal,
@@ -640,6 +692,17 @@ def create_pending():
         if checkout_mode == "merch"
         else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
+    qris_meta: dict = {}
+    if method_key == "qris":
+        qris_info = _build_qris_info(int(totals.get("total", 0)), order_code=code)
+        qris_meta = {
+            "qris_payload": qris_info["payload"],
+            "qris_nmid": qris_info["nmid"],
+            "qris_merchant": qris_info["merchant_name"],
+            "qris_city": qris_info["merchant_city"],
+            "qris_acquirer": qris_info["acquirer_name"],
+            "qris_crc": qris_info["crc"],
+        }
     order = {
         "code": code,
         "status": "PENDING",
@@ -652,8 +715,9 @@ def create_pending():
         "method_key": method_key,
         "method": PAYMENT_METHODS[method_key],
         "payment_kind": channel.get("kind", "qris"),
-        "payment_code": channel.get("code", "88010 0812 9940 112"),
+        "payment_code": qris_meta.get("qris_nmid") or channel.get("code", "88010 0812 9940 112"),
         "deeplink": channel.get("deeplink", ""),
+        **qris_meta,
         "items": [item.to_dict() for item in items] if checkout_mode != "merch" else [],
         "addons": addons if checkout_mode != "merch" else [],
         "merch_items": merch_items if checkout_mode == "merch" else [],
@@ -663,7 +727,55 @@ def create_pending():
     }
     saved = get_order_store().upsert(active_order_owner(), order)
     session[PENDING_CODE_KEY] = saved["code"]
-    return jsonify(ok=True, order=saved)
+    response_order = dict(saved)
+    if method_key == "qris":
+        response_order["qris_svg_url"] = url_for("checkout.order_qris_svg", code=saved["code"])
+        response_order["qris_png_url"] = url_for("checkout.order_qris_png", code=saved["code"], download=1)
+    return jsonify(ok=True, order=response_order)
+
+
+def _resolve_owner_qris_order(code: str) -> tuple[dict | None, str]:
+    order = get_order_store().find(active_order_owner(), code)
+    if not order or order.get("method_key") != "qris":
+        return None, ""
+    total_amount = int((order.get("totals") or {}).get("total", 0))
+    info = _build_qris_info(
+        total_amount,
+        order_code=order["code"],
+        existing_payload=str(order.get("qris_payload") or ""),
+    )
+    return order, info["payload"]
+
+
+@checkout_bp.get("/checkout/qris/<code>.svg")
+def order_qris_svg(code: str):
+    order, payload = _resolve_owner_qris_order(code)
+    if not order or not payload:
+        return jsonify(ok=False, error="QRIS pesanan tidak ditemukan."), 404
+    svg = render_qr_svg(
+        payload,
+        ec="M",
+        border=4,
+        size=200,
+        aria_label=f"QRIS Dinamis Pesanan {order['code']}",
+    )
+    resp = Response(svg, mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@checkout_bp.get("/checkout/qris/<code>.png")
+def order_qris_png(code: str):
+    order, payload = _resolve_owner_qris_order(code)
+    if not order or not payload:
+        return jsonify(ok=False, error="QRIS pesanan tidak ditemukan."), 404
+    png = render_qr_png(payload, ec="M", border=4, scale=6)
+    resp = Response(png, mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    if request.args.get("download") == "1":
+        safe_code = re.sub(r"[^A-Za-z0-9_-]", "", order["code"]) or "order"
+        resp.headers["Content-Disposition"] = f'attachment; filename="QRIS-{safe_code}.png"'
+    return resp
 
 
 @checkout_bp.post("/checkout/cancel")
@@ -876,6 +988,18 @@ def profile():
         enriched["tickets"] = _build_tickets(entry)
         if entry.get("status") == "PENDING":
             enriched["remaining_seconds"] = max(0, int(float(entry.get("expires_ts", now_ts)) - now_ts))
+            if entry.get("method_key") == "qris":
+                qris_info = _build_qris_info(
+                    int((entry.get("totals") or {}).get("total", 0)),
+                    order_code=entry["code"],
+                    existing_payload=str(entry.get("qris_payload") or ""),
+                )
+                enriched["qris_payload"] = qris_info["payload"]
+                enriched["qris_nmid"] = qris_info["nmid"]
+                enriched["qris_merchant"] = qris_info["merchant_name"]
+                enriched["qris_city"] = qris_info["merchant_city"]
+                enriched["qris_svg_url"] = url_for("checkout.order_qris_svg", code=entry["code"])
+                enriched["qris_png_url"] = url_for("checkout.order_qris_png", code=entry["code"], download=1)
             pending_orders.append(enriched)
         elif entry.get("status") == "PAID":
             completed_orders.append(enriched)

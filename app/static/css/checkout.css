@@ -494,10 +494,62 @@ html[data-theme="dark"] .payment-inst__timer strong {
 }
 
 .qris-preview {
-  padding: 8px;
-  border-radius: 10px;
+  padding: 10px;
+  border-radius: 12px;
   background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   flex-shrink: 0;
+  line-height: 0;
+}
+
+.qris-preview svg,
+.qris-preview img {
+  display: block;
+  width: 184px;
+  height: 184px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.qris-dynamic-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: rgba(13, 148, 136, 0.12);
+  border: 1px solid rgba(13, 148, 136, 0.34);
+  color: #006875;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .qris-dynamic-pill,
+html.dark .qris-dynamic-pill {
+  background: rgba(45, 212, 191, 0.16);
+  border-color: rgba(45, 212, 191, 0.38);
+  color: #5EEAD4;
+}
+
+.qris-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 540px) {
+  .payment-inst__qris-box {
+    flex-direction: column;
+    text-align: center;
+  }
+  .payment-inst__qris-meta {
+    justify-items: center;
+  }
+  .qris-actions {
+    justify-content: center;
+  }
 }
 
 .payment-inst__qris-meta {

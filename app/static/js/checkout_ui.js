@@ -25,6 +25,14 @@
   var instCodeBox = document.getElementById('inst-code-box');
   var instCodeVal = document.getElementById('inst-code-value');
   var instQrisBox = document.getElementById('inst-qris-box');
+  var instQrisPreview = document.getElementById('inst-qris-preview');
+  var instQrisMerchant = document.getElementById('inst-qris-merchant');
+  var instQrisNmid = document.getElementById('inst-qris-nmid');
+  var instQrisAmount = document.getElementById('inst-qris-amount');
+  var instQrisCopyBtn = document.getElementById('copy-qris-btn');
+  var instQrisCopyLabel = document.getElementById('copy-qris-label');
+  var instQrisCopyToast = document.getElementById('qris-copy-toast');
+  var instQrisDownload = document.getElementById('inst-qris-download');
   var instEwalletBox = document.getElementById('inst-ewallet-box');
   var instDeeplinkBtn = document.getElementById('inst-deeplink-btn');
   var instGuide = document.getElementById('inst-guide-text');
@@ -393,6 +401,33 @@
     var isEwallet = kind === 'ewallet';
     var isCard = kind === 'card';
     if (instQrisBox) instQrisBox.hidden = !isQris;
+    if (isQris && order) {
+      if (instQrisPreview && order.qris_svg_url) {
+        var qrImg = document.createElement('img');
+        qrImg.src = order.qris_svg_url;
+        qrImg.width = 184;
+        qrImg.height = 184;
+        qrImg.alt = 'QR Code Pembayaran QRIS Dinamis';
+        instQrisPreview.textContent = '';
+        instQrisPreview.appendChild(qrImg);
+      }
+      if (instQrisMerchant && order.qris_merchant) {
+        instQrisMerchant.textContent = order.qris_merchant;
+      }
+      if (instQrisNmid && order.qris_nmid) {
+        instQrisNmid.textContent = 'NMID: ' + order.qris_nmid + (order.qris_city ? ' · ' + order.qris_city : '');
+      }
+      if (instQrisAmount && order.totals && typeof order.totals.total === 'number') {
+        instQrisAmount.textContent = rupiah(order.totals.total);
+      }
+      if (instQrisCopyBtn && order.qris_payload) {
+        instQrisCopyBtn.setAttribute('data-qris-payload', order.qris_payload);
+      }
+      if (instQrisDownload && order.qris_png_url) {
+        instQrisDownload.href = order.qris_png_url;
+        instQrisDownload.hidden = false;
+      }
+    }
     if (instEwalletBox) instEwalletBox.hidden = !isEwallet;
     if (instDeeplinkBtn && deeplink) {
       instDeeplinkBtn.href = deeplink;
@@ -412,6 +447,26 @@
         instGuide.textContent = 'Salin nomor Virtual Account ke menu transfer bank Anda sebelum menekan konfirmasi.';
       }
     }
+  }
+
+  if (instQrisCopyBtn) {
+    instQrisCopyBtn.addEventListener('click', function () {
+      var payload = instQrisCopyBtn.getAttribute('data-qris-payload') || '';
+      if (!payload) return;
+      var onDone = function () {
+        if (instQrisCopyLabel) instQrisCopyLabel.textContent = 'Payload Tersalin ✓';
+        if (instQrisCopyToast) instQrisCopyToast.hidden = false;
+        window.setTimeout(function () {
+          if (instQrisCopyLabel) instQrisCopyLabel.textContent = 'Salin Payload QRIS';
+          if (instQrisCopyToast) instQrisCopyToast.hidden = true;
+        }, 2200);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).then(onDone, onDone);
+      } else {
+        onDone();
+      }
+    });
   }
 
   function stopPaymentCountdown() {
