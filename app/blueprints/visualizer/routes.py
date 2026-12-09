@@ -336,9 +336,15 @@ def api_layout(venue_id: str):
     date_arg = (request.args.get("date") or "").strip()
     time_arg = (request.args.get("time") or "").strip()
     try:
+        from engines.db import get_connection
         from ...shared_state import get_order_store
         store = get_order_store()
         if isinstance(layout.get("seats"), list):
+            with get_connection(getattr(store, "_db_path", None)) as db:
+                rows = db.fetchall(
+                    "SELECT seat_key FROM booked_seats WHERE status = 'PAID'",
+                )
+            booked_set = {str(r.get("seat_key") or "") for r in rows}
             updated_seats = []
             for seat_entry in layout["seats"]:
                 entry_copy = dict(seat_entry)
@@ -352,7 +358,7 @@ def api_layout(venue_id: str):
                         show_date=date_arg,
                         show_time=time_arg,
                     )
-                    if store.is_seat_booked(bkey):
+                    if bkey in booked_set:
                         entry_copy["status"] = SeatStatus.SOLD.value
                 updated_seats.append(entry_copy)
             layout = {**layout, "seats": updated_seats}

@@ -2343,3 +2343,39 @@ html body .detail-movie .status-tayang-pill {
   gap: 24px;
   min-width: 0;
 }
+
+/* Mobile <= 767px: anti-overflow dropdown Bioskop/Format, input >=16px (Safari), tap target >=40px */
+@media (max-width: 767px) {
+  .schedule-filter-row,
+  .schedule-dropdowns {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-dropdown {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 42px;
+    padding: 6px 12px;
+    box-sizing: border-box;
+  }
+
+  .filter-dropdown:has(select) {
+    width: 100%;
+  }
+
+  .filter-dropdown select {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .schedule-dates .date-chip {
+    min-height: 40px;
+  }
+}

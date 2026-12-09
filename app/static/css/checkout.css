@@ -880,10 +880,8 @@ html[data-theme="dark"] .payment-inst__timer strong {
   }
 
   #pay-submit-btn {
-    position: sticky;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    z-index: 20;
-    box-shadow: 0 8px 24px rgba(2, 6, 23, 0.36);
+    position: static;
+    box-shadow: none;
   }
 }
 
@@ -4066,4 +4064,155 @@ html[data-theme="dark"] .route-guide-card__spatial:hover {
   .eticket-page {
     padding-bottom: 92px;
   }
+}
+
+/* Mobile <= 640px: 0 overflow/clipping Add-on, SSO UI card, inputs >=16px, Ringkasan Transaksi bersih */
+@media (max-width: 640px) {
+  .checkout__main,
+  .checkout__aside,
+  .checkout__section,
+  .summary,
+  .sso-promo-card,
+  .sso-promo-card__body,
+  .sso-promo-card__body > div {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  html:root .checkout:has(.checkout__grid) .checkout__section,
+  html:root .checkout:has(.checkout__grid) .summary {
+    padding: 16px;
+  }
+
+  .checkout__section-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .addon-section .liquid-glass-pill--secondary {
+    width: 100%;
+    height: auto;
+    min-height: 40px;
+    padding: 8px 14px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .addon-quick-grid > .addon-card {
+    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-areas: "tile head" "stepper stepper" "note note";
+    gap: 10px 12px;
+    padding: 12px;
+  }
+
+  .addon-quick-grid .addon-stepper {
+    grid-area: stepper;
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    width: 100%;
+    height: 38px;
+    justify-content: center;
+  }
+
+  .addon-card:has(> .addon-note-area[hidden]) .addon-qty-btn--plus {
+    width: 100%;
+    height: 38px;
+    white-space: nowrap;
+  }
+
+  .sso-promo-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .sso-promo-card__body {
+    align-items: flex-start;
+  }
+
+  .sso-promo-card__status {
+    overflow-wrap: anywhere;
+  }
+
+  .sso-promo-card .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .checkout input:not([type="checkbox"]):not([type="radio"]),
+  .checkout select,
+  .checkout textarea {
+    font-size: 16px;
+  }
+
+  .profile-head,
+  .profile-identity {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .profile-identity > div {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  .profile-identity p {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .profile-tabs {
+    max-width: 100%;
+    gap: 6px;
+  }
+
+  .profile-tab {
+    max-width: 100%;
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 0.8rem;
+  }
+
+  .pay-timer-pill {
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 0.78rem;
+  }
+
+  .pay-timer-pill > span {
+    display: none;
+  }
+
+  .payment-inst__qris-box {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+  }
+
+  .payment-inst__qris-meta {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+html[data-theme="dark"] .profile-tab {
+  background: rgba(30, 41, 59, 0.82);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #E2E8F0;
+}
+
+html[data-theme="dark"] .profile-tab[aria-selected="true"],
+html[data-theme="dark"] .profile-tab.is-active {
+  background: #006875;
+  border-color: #14B8A6;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .profile-tabs {
+  border-bottom-color: rgba(148, 163, 184, 0.22);
 }

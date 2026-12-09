@@ -664,22 +664,34 @@
       });
     }
 
+    var isSubmittingPending = false;
+    var isSubmittingFinal = false;
+
     form.addEventListener('submit', async function (event) {
       if (paymentStep === 'instructing') {
+        if (isSubmittingFinal) {
+          event.preventDefault();
+          return;
+        }
         var finalRadio = document.querySelector('input[name="method"]:checked');
         if (finalRadio) finalRadio.disabled = false;
         var validFinal = validateCheckoutForm();
         if (!validFinal) {
           event.preventDefault();
           if (finalRadio) finalRadio.disabled = true;
-        } else if (paySubmitBtn) {
-          paySubmitBtn.classList.add('is-loading');
-          paySubmitBtn.setAttribute('aria-busy', 'true');
+        } else {
+          isSubmittingFinal = true;
+          if (paySubmitBtn) {
+            paySubmitBtn.classList.add('is-loading');
+            paySubmitBtn.setAttribute('aria-busy', 'true');
+            paySubmitBtn.disabled = true;
+          }
         }
         return;
       }
 
       event.preventDefault();
+      if (isSubmittingPending) return;
       var checked = validateCheckoutForm();
       if (!checked) return;
 
@@ -692,21 +704,26 @@
       document.querySelectorAll('[data-attendee-field]').forEach(function (input) {
         if (input.name && input.name !== 'name' && input.name !== 'email') payload[input.name] = input.value.trim();
       });
+      isSubmittingPending = true;
       setPayLoading(true);
-      var res = await postJson('/checkout/pending', payload);
-      setPayLoading(false);
-      if (!res.ok) {
-        if (res.status === 401 && window.TitiketAuth) {
-          window.TitiketAuth.requireAuth({ nextUrl: '/checkout/' });
+      try {
+        var res = await postJson('/checkout/pending', payload);
+        if (!res.ok) {
+          if (res.status === 401 && window.TitiketAuth) {
+            window.TitiketAuth.requireAuth({ nextUrl: '/checkout/' });
+            return;
+          }
+          if (formAlertEl && formAlertTextEl) {
+            formAlertTextEl.textContent = (res.data && res.data.error) || 'Gagal memproses transaksi.';
+            formAlertEl.hidden = false;
+          }
           return;
         }
-        if (formAlertEl && formAlertTextEl) {
-          formAlertTextEl.textContent = (res.data && res.data.error) || 'Gagal memproses transaksi.';
-          formAlertEl.hidden = false;
-        }
-        return;
+        enterInstructionStep(checked, res.data.order, true);
+      } finally {
+        isSubmittingPending = false;
+        setPayLoading(false);
       }
-      enterInstructionStep(checked, res.data.order, true);
     });
   }
 

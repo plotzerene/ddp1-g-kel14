@@ -991,3 +991,32 @@ html.dark .focus-user-pill:focus-visible {
   font-weight: 500;
   letter-spacing: 0.02em;
 }
+
+@media (max-width: 767px) {
+  .auth-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .auth-modal__sso {
+    padding: 10px 14px;
+    justify-content: space-between;
+    text-align: left;
+    gap: 8px;
+  }
+
+  .auth-sso-center {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .auth-sso-tag {
+    position: static;
+    transform: none;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

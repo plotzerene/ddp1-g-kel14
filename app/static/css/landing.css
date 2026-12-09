@@ -2171,3 +2171,73 @@ html[data-theme="dark"] .rec-reset-btn {
     padding: 18px;
   }
 }
+
+/* Mobile polish <= 767px: 1-row filter bar, non-clipped genre menu, Safari >=16px input, crisp Coming Soon cards */
+@media (max-width: 767px) {
+  .hero-quick-search input {
+    font-size: 16px;
+  }
+
+  .filter-row-single {
+    overflow: visible;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .filter-row-single .filter-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-bottom: 0;
+  }
+
+  .filter-row-single .filter-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filter-row-single .filter-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 38px;
+  }
+
+  .genre-dropdown {
+    flex-shrink: 0;
+  }
+
+  .genre-dropdown__menu {
+    left: auto;
+    right: 0;
+    max-width: calc(100vw - 32px);
+  }
+}
+
+@media (max-width: 420px) {
+  .poster-card__body {
+    padding: 10px;
+  }
+
+  .poster-card__price-row {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .poster-card__price {
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .remind-btn {
+    height: 38px;
+    padding: 0 8px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+}
