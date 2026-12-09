@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 import re
+import secrets
 import sqlite3
 import time
 from urllib.parse import urlencode, urlsplit
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 
-from engines import cas_sso
+from engines import cas_sso, google_oauth
 from engines.auth_engine import AuthError, AuthManager, EmailTakenError
 
 from ...db import resolve_db_path
@@ -23,6 +25,12 @@ auth_bp = Blueprint("auth", __name__)
 SSO_NEXT_KEY = "sso_next"
 SSO_LOGIN_TS_KEY = "sso_login_ts"
 SSO_LOGIN_TTL_SECONDS = 600.0
+GOOGLE_STATE_KEY = "google_oauth_state"
+GOOGLE_VERIFIER_KEY = "google_oauth_verifier"
+GOOGLE_NONCE_KEY = "google_oauth_nonce"
+GOOGLE_NEXT_KEY = "google_oauth_next"
+GOOGLE_LOGIN_TS_KEY = "google_oauth_ts"
+GOOGLE_LOGIN_TTL_SECONDS = 600.0
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -62,9 +70,15 @@ def _clear_auth_session() -> None:
         "npm",
         "is_ui_student",
         "sso_authenticated",
+        "google_authenticated",
         "user",
         SSO_NEXT_KEY,
         SSO_LOGIN_TS_KEY,
+        GOOGLE_STATE_KEY,
+        GOOGLE_VERIFIER_KEY,
+        GOOGLE_NONCE_KEY,
+        GOOGLE_NEXT_KEY,
+        GOOGLE_LOGIN_TS_KEY,
     ):
         session.pop(key, None)
 
@@ -258,6 +272,132 @@ def sso_callback():
     return redirect(_safe_next(session.pop(SSO_NEXT_KEY, None)))
 
 
+# --------------------------------------------------------------------------- #
+# Google OAuth 2.0 + OIDC + PKCE (S256). Minimalisasi data: hanya `sub`.
+# --------------------------------------------------------------------------- #
+def _google_credentials() -> tuple[str, str]:
+    cid = str(current_app.config.get("GOOGLE_CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+    csec = str(current_app.config.get("GOOGLE_CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+    return cid, csec
+
+
+def _configured_google_redirect_uri() -> str | None:
+    raw = current_app.config.get("GOOGLE_REDIRECT_URI") or os.environ.get("GOOGLE_REDIRECT_URI")
+    return str(raw).strip() if raw and str(raw).strip() else None
+
+
+def _google_redirect_uri() -> str:
+    configured = _configured_google_redirect_uri()
+    candidate = configured or url_for("auth.google_callback", _external=True)
+    return google_oauth.validate_redirect_uri(candidate)
+
+
+@auth_bp.get("/google/login")
+def google_login():
+    if not _configured_google_redirect_uri():
+        localhost_url = google_oauth.rewrite_loopback_to_localhost(request.url)
+        if localhost_url:
+            return redirect(localhost_url, code=302)
+
+    client_id, client_secret = _google_credentials()
+    try:
+        redirect_uri = _google_redirect_uri()
+    except google_oauth.GoogleConfigError as exc:
+        current_app.logger.error("Konfigurasi GOOGLE_REDIRECT_URI tidak valid: %s", exc)
+        return render_template("error.html", code=500, message=str(exc)), 500
+
+    if not client_id or not client_secret:
+        msg = (
+            "Login Google belum dikonfigurasi di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET "
+            f"pada berkas .env lalu daftarkan Authorized Redirect URI: {redirect_uri}"
+        )
+        return render_template("error.html", code=503, message=msg), 503
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    code_verifier, code_challenge = google_oauth.generate_pkce_pair()
+
+    session[GOOGLE_STATE_KEY] = state
+    session[GOOGLE_VERIFIER_KEY] = code_verifier
+    session[GOOGLE_NONCE_KEY] = nonce
+    session[GOOGLE_NEXT_KEY] = _safe_next(request.args.get("next"))
+    session[GOOGLE_LOGIN_TS_KEY] = time.time()
+
+    return redirect(
+        google_oauth.authorization_url(
+            client_id,
+            redirect_uri,
+            state=state,
+            nonce=nonce,
+            code_challenge=code_challenge,
+        )
+    )
+
+
+@auth_bp.get("/callback/google")
+def google_callback():
+    def fail(message: str, status: int):
+        return render_template("error.html", code=status, message=message), status
+
+    expected_state = session.pop(GOOGLE_STATE_KEY, None)
+    code_verifier = session.pop(GOOGLE_VERIFIER_KEY, None)
+    expected_nonce = session.pop(GOOGLE_NONCE_KEY, None)
+    next_target = session.pop(GOOGLE_NEXT_KEY, None)
+    started_at = session.pop(GOOGLE_LOGIN_TS_KEY, None)
+
+    oauth_error = (request.args.get("error") or "").strip()
+    if oauth_error:
+        if oauth_error == "access_denied":
+            return fail("Login dengan Google dibatalkan. Kamu bisa mencoba masuk lagi kapan saja.", 401)
+        return fail("Otorisasi Google gagal. Coba masuk lagi.", 401)
+
+    if not isinstance(started_at, (int, float)) or (time.time() - float(started_at)) > GOOGLE_LOGIN_TTL_SECONDS:
+        return fail("Sesi login Google tidak ditemukan atau sudah kedaluwarsa. Coba masuk lagi.", 401)
+
+    returned_state = (request.args.get("state") or "").strip()
+    if (
+        not isinstance(expected_state, str)
+        or not expected_state
+        or not returned_state
+        or not hmac.compare_digest(returned_state, expected_state)
+    ):
+        return fail("Validasi sesi login Google gagal (state tidak cocok). Coba masuk lagi.", 401)
+
+    if not isinstance(code_verifier, str) or not code_verifier or not isinstance(expected_nonce, str) or not expected_nonce:
+        return fail("Sesi login Google tidak lengkap. Coba masuk lagi.", 401)
+
+    client_id, client_secret = _google_credentials()
+    if not client_id or not client_secret:
+        return fail("Login Google belum dikonfigurasi di server.", 503)
+
+    try:
+        redirect_uri = _google_redirect_uri()
+        identity = google_oauth.exchange_code_for_identity(
+            request.args.get("code", ""),
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+            code_verifier=code_verifier,
+            expected_nonce=expected_nonce,
+        )
+        user = get_auth_manager().login_with_google(identity.sub)
+    except google_oauth.GoogleConfigError as exc:
+        current_app.logger.error("Konfigurasi Google OAuth tidak valid: %s", exc)
+        return fail(str(exc), 500)
+    except google_oauth.GoogleOAuthError as exc:
+        current_app.logger.warning("Login Google gagal: %s", exc)
+        return fail(str(exc), 502 if exc.upstream else 401)
+    except AuthError as exc:
+        return fail(str(exc), 401)
+    except sqlite3.Error:
+        current_app.logger.exception("Login Google gagal: kesalahan database")
+        return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
+
+    _set_session_user(user.user_id, user.email, user.name, is_ui_student=False)
+    session["google_authenticated"] = True
+    return redirect(_safe_next(next_target))
+
+
 @auth_bp.route("/forgot-password", methods=["POST"])
 def forgot_password():
     data = request.get_json(silent=True) or request.form or request.values or {}
@@ -270,6 +410,11 @@ def forgot_password():
         return jsonify({
             "status": "error",
             "message": "Akun @ui.ac.id tidak memakai kata sandi lokal. Silakan masuk lewat SSO UI.",
+        }), 400
+    if am.verify_google_email(email):
+        return jsonify({
+            "status": "error",
+            "message": "Akun Google tidak memakai kata sandi lokal. Silakan masuk lewat tombol Google.",
         }), 400
 
     # Jangan pernah bocorkan reset_token di respons HTTP atau membuka enumerasi email.

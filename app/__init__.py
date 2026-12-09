@@ -81,10 +81,13 @@ def create_app(config: dict | None = None) -> Flask:
     @app.context_processor
     def inject_globals() -> dict:
         try:
-            # Tombol "Masuk dengan SSO UI": /auth/sso/login memvalidasi domain service & mengarahkan ke CAS.
-            sso_ui_login_url = url_for("auth.sso_login", next=request.full_path.rstrip("?"))
+            # Tombol "Masuk dengan SSO UI" & "Masuk dengan Google": redirect OAuth/CAS server-side.
+            next_here = request.full_path.rstrip("?")
+            sso_ui_login_url = url_for("auth.sso_login", next=next_here)
+            google_login_url = url_for("auth.google_login", next=next_here)
         except RuntimeError:
             sso_ui_login_url = "/auth/sso/login"
+            google_login_url = "/auth/google/login"
         user = current_user()
         ticket_count = Cart().count
         merch_count = MerchCart().count
@@ -95,6 +98,7 @@ def create_app(config: dict | None = None) -> Flask:
             "asset_url": asset_url,
             "poster_fallback_url": asset_url(POSTER_FALLBACK_REL) or "/static/images/posters/poster_fallback.svg",
             "sso_ui_login_url": sso_ui_login_url,
+            "google_login_url": google_login_url,
             "current_user": user,
             "is_authenticated": bool(user),
             "is_guest_checkout": is_guest_checkout(),

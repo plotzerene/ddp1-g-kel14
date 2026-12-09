@@ -6,6 +6,7 @@ registrasi biasa tidak diizinkan.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -35,6 +36,7 @@ class User:
 
 
 UI_EMAIL_DOMAIN = "@ui.ac.id"
+GOOGLE_EMAIL_DOMAIN = "@google.auth"
 STUDENT_DISCOUNT_RATE = 0.15
 
 
@@ -99,6 +101,9 @@ class AuthManager:
         if self.verify_sso_email(clean_email):
             raise AuthError('Email @ui.ac.id harus masuk lewat tombol "Masuk dengan SSO UI".')
 
+        if self.verify_google_email(clean_email):
+            raise AuthError('Akun ini khusus untuk tombol "Masuk dengan Google".')
+
         if len(password) < 8:
             raise AuthError("Kata sandi minimal harus 8 karakter.")
 
@@ -148,6 +153,42 @@ class AuthManager:
         prefix, domain = clean_email.split("@")
         return bool(prefix) and domain == UI_EMAIL_DOMAIN.lstrip("@")
 
+    def verify_google_email(self, email: str) -> bool:
+        clean_email = email.strip().lower()
+        if not clean_email or clean_email.count("@") != 1:
+            return False
+        prefix, domain = clean_email.split("@")
+        return bool(prefix) and domain == GOOGLE_EMAIL_DOMAIN.lstrip("@")
+
+    def login_with_google(self, google_sub: str) -> User:
+        """Masukkan pengguna yang identitas Google OIDC (`sub`)-nya SUDAH divalidasi.
+
+        Minimalisasi data: semua atribut profil/email Google diabaikan; hanya hash stabil
+        dari `sub` yang dipakai sebagai pengenal lokal (bukan mahasiswa UI, tanpa kata sandi lokal).
+        """
+        clean_sub = (google_sub or "").strip()
+        if not re.fullmatch(r"[\x21-\x7E]{1,255}", clean_sub):
+            raise AuthError("Identitas akun Google tidak valid.")
+        digest = hashlib.sha256(clean_sub.encode("utf-8")).hexdigest()
+        email = f"google-{digest[:16]}{GOOGLE_EMAIL_DOMAIN}"
+        display_name = f"Pengguna Google ({digest[:4].upper()})"
+        unusable_password = generate_password_hash(secrets.token_urlsafe(32))
+
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (email,))
+            row = cursor.fetchone()
+
+            if row is None:
+                cursor.execute("""
+                    INSERT INTO users (email, password_hash, full_name, is_ui_student)
+                    VALUES (?, ?, ?, 0)
+                """, (email, unusable_password, display_name))
+                conn.commit()
+                return User(user_id=cursor.lastrowid, email=email, name=display_name, is_ui_student=False)
+
+            return User(user_id=row["id"], email=row["email"], name=row["full_name"], is_ui_student=False)
+
     def login_with_cas(self, cas_username: str) -> User:
         """Masukkan pengguna yang tiket CAS-nya SUDAH divalidasi (lihat cas_sso.validate_ticket).
 
@@ -193,6 +234,8 @@ class AuthManager:
         clean_email = email.strip().lower()
         if self.verify_sso_email(clean_email):
             raise AuthError("Akun @ui.ac.id tidak memakai kata sandi. Masuk lewat SSO UI.")
+        if self.verify_google_email(clean_email):
+            raise AuthError("Akun Google tidak memakai kata sandi lokal. Masuk lewat tombol Google.")
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -259,6 +302,8 @@ class AuthManager:
             is_ui = bool(row["is_ui_student"]) if "is_ui_student" in row_keys else False
             if is_ui or self.verify_sso_email(email):
                 raise AuthError("Akun SSO UI tidak memakai kata sandi lokal.")
+            if self.verify_google_email(email):
+                raise AuthError("Akun Google tidak memakai kata sandi lokal.")
 
             pwd_col = "password_hash" if ("password_hash" in row_keys and row["password_hash"]) else (
                 "password" if "password" in row_keys else "password_hash"
