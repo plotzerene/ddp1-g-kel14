@@ -45,26 +45,27 @@ class CheckoutV2Tests(unittest.TestCase):
         self.assertIn("pay-submit__spinner", aside)
 
     def test_attendees_are_validated_and_saved(self):
-        base = {"mode": "ticket", "name": "Penonton Satu", "email": "satu@example.com", "method": "qris",
-                "attendee_nik_1": "3174000000000001"}
+        base = {"mode": "ticket", "method": "qris", "attendee_nik_1": "3174000000000001"}
         bad = self.client.post("/checkout/pending", json={**base, "attendee_name_2": "Ab"})
         self.assertEqual(bad.status_code, 400)
         self.assertIn("attendee_2", bad.get_json()["errors"])
         ok = self.client.post("/checkout/pending", json={**base, "attendee_name_2": "Penonton Dua"})
         self.assertEqual(ok.status_code, 200)
-        names = [a["name"] for a in ok.get_json()["order"]["attendees"]]
-        self.assertEqual(names, ["Penonton Satu", "Penonton Dua"])
+        order = ok.get_json()["order"]
+        self.assertEqual(order["buyer"], {"name": "Konser", "email": "konser@example.com"})
+        names = [a["name"] for a in order["attendees"]]
+        self.assertEqual(names, ["Konser", "Penonton Dua"])
 
     def test_eticket_holder_follows_attendee_per_seat(self):
         paid = self.client.post("/checkout/pay", data={
-            "name": "Penonton Satu", "email": "satu@example.com", "method": "qris",
+            "method": "qris",
             "attendee_name_2": "Penonton Dua", "attendee_email_2": "dua@example.com"})
         self.assertEqual(paid.status_code, 302)
         ticket = self.client.get("/checkout/ticket").get_data(as_text=True)
         self.assertIn("<strong>Penonton Dua</strong>", ticket)
 
     def test_qris_order_hides_va_label_and_offers_qris_modal(self):
-        base = {"mode": "ticket", "name": "Penonton Satu", "email": "satu@example.com"}
+        base = {"mode": "ticket"}
         self.client.post("/checkout/pending", json={**base, "method": "qris"})
         html = self.client.get("/profile?tab=pending").get_data(as_text=True)
         self.assertIn("Menunggu Pembayaran via QRIS", html)

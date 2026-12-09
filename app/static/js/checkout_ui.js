@@ -125,6 +125,13 @@
     grandTotalEl.textContent = formatRupiah(currentFinalTotal);
     var amountEl = document.getElementById('pay-btn-amount');
     if (amountEl) amountEl.textContent = formatRupiah(currentFinalTotal);
+    if (nameInput && document.body && document.body.dataset.userName) {
+      nameInput.value = document.body.dataset.userName;
+    }
+    if (emailInput && document.body && document.body.dataset.userEmail) {
+      emailInput.value = document.body.dataset.userEmail;
+    }
+    if (typeof syncAttendees === 'function') syncAttendees();
   }
 
   function renderAddonsUI(payload) {
@@ -567,6 +574,7 @@
         var key = input.getAttribute('data-attendee-field');
         var src = document.querySelector('[data-attendee="1"] [data-attendee-field="' + key + '"]');
         input.readOnly = on;
+        input.disabled = on;
         if (on && src) input.value = src.value;
       });
     });
@@ -579,8 +587,9 @@
       var n = Number(box.getAttribute('data-attendee'));
       if (n < 2) return;
       var nameEl = box.querySelector('[data-attendee-field="name"]');
-      var errEl = nameEl && nameEl.closest('.field').querySelector('.field__error');
-      var ok = nameEl && nameEl.value.trim().length >= 3;
+      if (!nameEl || nameEl.disabled) return;
+      var errEl = nameEl.closest('.field').querySelector('.field__error');
+      var ok = nameEl.value.trim().length >= 3;
       setFieldError(nameEl, errEl, ok ? '' : 'Nama Penonton ' + n + ' minimal 3 karakter.');
       if (!ok) { bad += 1; first = first || nameEl; }
     });
@@ -590,25 +599,6 @@
   function validateCheckoutForm() {
     var count = 0;
     var firstBad = null;
-    var emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-
-    var nameVal = nameInput ? nameInput.value.trim() : '';
-    if (nameVal.length < 3) {
-      setFieldError(nameInput, nameErrorEl, 'Nama minimal 3 karakter.');
-      count += 1;
-      firstBad = firstBad || nameInput;
-    } else {
-      setFieldError(nameInput, nameErrorEl, '');
-    }
-
-    var emailVal = emailInput ? emailInput.value.trim() : '';
-    if (!emailRe.test(emailVal)) {
-      setFieldError(emailInput, emailErrorEl, 'Format email belum benar, contoh: nama@email.com.');
-      count += 1;
-      firstBad = firstBad || emailInput;
-    } else {
-      setFieldError(emailInput, emailErrorEl, '');
-    }
 
     var extra = validateExtraAttendees();
     count += extra.count;
@@ -730,12 +720,15 @@
 
       var payload = {
         mode: boot.checkout_mode || 'ticket',
-        name: nameInput ? nameInput.value.trim() : '',
-        email: emailInput ? emailInput.value.trim() : '',
         method: checked.value
       };
       document.querySelectorAll('[data-attendee-field]').forEach(function (input) {
-        if (input.name && input.name !== 'name' && input.name !== 'email') payload[input.name] = input.value.trim();
+        if (!input.disabled && input.name && input.name !== 'name' && input.name !== 'email') {
+          var val = input.value.trim();
+          if (val || input.name.indexOf('attendee_name_') === 0) {
+            payload[input.name] = val;
+          }
+        }
       });
       setPayLoading(true);
       var res;

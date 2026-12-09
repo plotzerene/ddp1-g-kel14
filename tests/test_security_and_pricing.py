@@ -283,6 +283,48 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
         self.assertEqual(resp.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
 
+    def test_checkout_derives_buyer_from_session_and_ignores_spoofed_identity(self):
+        app = self._secure_app(CSRF_ENABLED=False, RATELIMIT_ENABLED=False)
+        client = app.test_client()
+        login_as(client, "asli@gmail.com")
+        available = next(s for s in get_venue("xxi-regular").candidate_seats() if s.is_available)
+        self.assertEqual(
+            client.post("/visualizer/api/cart", json={"venue_id": "xxi-regular", "seat_id": available.seat_id}).status_code,
+            201,
+        )
+
+        # Checkout attendee section & #pay-form must not attach name="name" or name="email" inputs.
+        html = client.get("/checkout/").get_data(as_text=True)
+        checkout_body = html.split('<div class="container checkout">', 1)[1].split('<div class="auth-modal"', 1)[0]
+        self.assertNotIn('name="name"', checkout_body)
+        self.assertNotIn('name="email"', checkout_body)
+
+        # Pending & pay succeed without sending name/email, and ignore any spoofed name/email.
+        pend = client.post(
+            "/checkout/pending",
+            json={"mode": "ticket", "method": "qris", "name": "Hacker", "email": "spoof@evil.test"},
+        )
+        self.assertEqual(pend.status_code, 200)
+        p_order = pend.get_json()["order"]
+        self.assertEqual(p_order["buyer"], {"name": "Asli", "email": "asli@gmail.com"})
+        self.assertEqual(p_order["attendees"][0]["name"], "Asli")
+        self.assertEqual(p_order["attendees"][0]["email"], "asli@gmail.com")
+
+        paid = client.post(
+            "/checkout/pay",
+            data={"mode": "ticket", "method": "qris", "name": "Hacker", "email": "spoof@evil.test"},
+        )
+        self.assertEqual(paid.status_code, 302)
+        paid_order = app.config["ORDERS_STORE"].find("user:asli@gmail.com", p_order["code"])
+        self.assertIsNotNone(paid_order)
+        self.assertEqual(paid_order["status"], "PAID")
+        self.assertEqual(paid_order["buyer"], {"name": "Asli", "email": "asli@gmail.com"})
+        self.assertEqual(paid_order["attendees"][0]["name"], "Asli")
+        self.assertEqual(paid_order["attendees"][0]["email"], "asli@gmail.com")
+        ticket_html = client.get("/checkout/ticket").get_data(as_text=True)
+        self.assertNotIn("Hacker", ticket_html)
+        self.assertNotIn("spoof@evil.test", ticket_html)
+
 
 if __name__ == "__main__":
     unittest.main()

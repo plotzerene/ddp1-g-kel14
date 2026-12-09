@@ -88,24 +88,32 @@
           <legend class="attendee__tag chip chip--info">{% if checkout_mode == 'merch' %}Pemesan{% else %}Penonton {{ n }}{% endif %}{% if items and items[n - 1] is defined and checkout_mode != 'merch' %} &middot; {{ items[n - 1].seat_label }}{% endif %}</legend>
           <div class="attendee__grid">
             <div class="field">
-              <label class="field__label" for="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}">Nama Lengkap <span aria-hidden="true">*</span></label>
-              <input class="input" id="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}" name="{{ 'name' if n == 1 else 'attendee_name_' ~ n }}" form="pay-form" type="text" autocomplete="{{ 'name' if n == 1 else 'off' }}" placeholder="Nama sesuai KTP" maxlength="80" required
-                     value="{{ (values.name if n == 1 else row.name) | default('') }}" data-attendee-field="name"
-                     {% if n == 1 and errors.name %}aria-invalid="true" aria-describedby="name-error" autofocus{% endif %}>
-              {% if n == 1 %}<p class="field__error" id="name-error" {% if not errors.name %}hidden{% endif %}>{{ errors.name | default('') }}</p>
-              {% else %}<p class="field__error" {% if not errors['attendee_' ~ n] %}hidden{% endif %}>{{ errors['attendee_' ~ n] | default('') }}</p>{% endif %}
+              <label class="field__label" for="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}">Nama Lengkap{% if n > 1 %} <span aria-hidden="true">*</span>{% endif %}</label>
+              {% if n == 1 %}
+              <input class="input" id="name" type="text" readonly disabled aria-readonly="true"
+                     value="{{ values.name | default('') }}" data-attendee-field="name">
+              {% else %}
+              <input class="input" id="attendee-name-{{ n }}" name="attendee_name_{{ n }}" form="pay-form" type="text" autocomplete="off" placeholder="Nama sesuai KTP" maxlength="80" required
+                     value="{{ row.name | default('') }}" data-attendee-field="name">
+              <p class="field__error" {% if not errors['attendee_' ~ n] %}hidden{% endif %}>{{ errors['attendee_' ~ n] | default('') }}</p>
+              {% endif %}
             </div>
+            {% if checkout_mode != 'merch' %}
             <div class="field">
               <label class="field__label" for="attendee-nik-{{ n }}">NIK / Paspor</label>
               <input class="input" id="attendee-nik-{{ n }}" name="attendee_nik_{{ n }}" form="pay-form" type="text" inputmode="numeric" autocomplete="off" placeholder="16 digit NIK atau nomor paspor" maxlength="24"
                      value="{{ row.nik | default('') }}" data-attendee-field="nik">
             </div>
+            {% endif %}
             <div class="field attendee__email">
-              <label class="field__label" for="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}">Email{% if n == 1 %} untuk e-ticket <span aria-hidden="true">*</span>{% endif %}</label>
-              <input class="input" id="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}" name="{{ 'email' if n == 1 else 'attendee_email_' ~ n }}" form="pay-form" type="email" autocomplete="{{ 'email' if n == 1 else 'off' }}" placeholder="nama@email.com" maxlength="120" {% if n == 1 %}required{% endif %}
-                     value="{{ (values.email if n == 1 else row.email) | default('') }}" data-attendee-field="email"
-                     {% if n == 1 and errors.email %}aria-invalid="true" aria-describedby="email-error"{% if not errors.name %} autofocus{% endif %}{% endif %}>
-              {% if n == 1 %}<p class="field__error" id="email-error" {% if not errors.email %}hidden{% endif %}>{{ errors.email | default('') }}</p>{% endif %}
+              <label class="field__label" for="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}">Email{% if n == 1 %} akun sesi{% endif %}</label>
+              {% if n == 1 %}
+              <input class="input" id="email" type="email" readonly disabled aria-readonly="true"
+                     value="{{ values.email | default('') }}" data-attendee-field="email">
+              {% else %}
+              <input class="input" id="attendee-email-{{ n }}" name="attendee_email_{{ n }}" form="pay-form" type="email" autocomplete="off" placeholder="nama@email.com" maxlength="120"
+                     value="{{ row.email | default('') }}" data-attendee-field="email">
+              {% endif %}
             </div>
           </div>
         </fieldset>

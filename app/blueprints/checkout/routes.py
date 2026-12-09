@@ -180,29 +180,36 @@ def ticket_matrix(code: str, size: int = 21) -> list[list[int]]:
     return matrix
 
 
-def _validate(form, seats: int = 1) -> tuple[dict, dict]:
+def _validate(form, seats: int = 1, user: dict | None = None) -> tuple[dict, dict]:
+    session_user = user if user is not None else (current_user() or {})
+    buyer_name = str(session_user.get("name") or "").strip()[:80]
+    buyer_email = str(session_user.get("email") or "").strip()[:120]
     values = {
-        "name": form.get("name", "").strip(),
-        "email": form.get("email", "").strip(),
-        "method": form.get("method", ""),
+        "name": buyer_name,
+        "email": buyer_email,
+        "method": str(form.get("method", "")).strip(),
     }
     errors = {}
-    if len(values["name"]) < 3:
-        errors["name"] = "Nama minimal 3 karakter."
-    if not EMAIL_PATTERN.match(values["email"]):
-        errors["email"] = "Format email belum benar, contoh: nama@email.com."
     if values["method"] not in PAYMENT_METHODS:
         errors["method"] = "Pilih salah satu metode pembayaran."
-    # Data Penonton per Kursi: Penonton 1 = pemesan (name/email); penonton 2..N opsional di klien lama,
-    # tetapi divalidasi bila kolomnya dikirim.
-    attendees = [{"name": values["name"], "nik": form.get("attendee_nik_1", "").strip()[:24], "email": values["email"]}]
+    # Identitas pemesan & Penonton 1 selalu berasal dari sesi autentikasi server, bukan dari payload klien.
+    attendees = [{
+        "name": buyer_name,
+        "nik": str(form.get("attendee_nik_1", "")).strip()[:24],
+        "email": buyer_email,
+    }]
     for n in range(2, max(1, seats) + 1):
         if f"attendee_name_{n}" not in form:
+            attendees.append({
+                "name": buyer_name,
+                "nik": str(form.get(f"attendee_nik_{n}", "")).strip()[:24],
+                "email": buyer_email,
+            })
             continue
         row = {
-            "name": form.get(f"attendee_name_{n}", "").strip()[:80],
-            "nik": form.get(f"attendee_nik_{n}", "").strip()[:24],
-            "email": form.get(f"attendee_email_{n}", "").strip()[:120],
+            "name": str(form.get(f"attendee_name_{n}", "")).strip()[:80],
+            "nik": str(form.get(f"attendee_nik_{n}", "")).strip()[:24],
+            "email": str(form.get(f"attendee_email_{n}", "")).strip()[:120],
         }
         if len(row["name"]) < 3:
             errors[f"attendee_{n}"] = f"Nama Penonton {n} minimal 3 karakter."
@@ -507,8 +514,8 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
     user = current_user() or {}
     pending_order = _active_pending_order(items)
     merged_values = {
-        "name": (values or {}).get("name") or (pending_order or {}).get("buyer", {}).get("name") or user.get("name", ""),
-        "email": (values or {}).get("email") or (pending_order or {}).get("buyer", {}).get("email") or user.get("email", ""),
+        "name": user.get("name", ""),
+        "email": user.get("email", ""),
         "method": (values or {}).get("method") or (pending_order or {}).get("method_key", "") or "qris",
         "attendees": (values or {}).get("attendees") or (pending_order or {}).get("attendees") or [],
     }
@@ -669,7 +676,8 @@ def create_pending():
         for item in items:
             if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
                 return jsonify(ok=False, error=f"Kursi {item.seat_label} sudah terjual."), 409
-    values, errors = _validate(data, seats=len(items) if checkout_mode != "merch" else 1)
+    user = current_user() or {}
+    values, errors = _validate(data, seats=len(items) if checkout_mode != "merch" else 1, user=user)
     if errors:
         return jsonify(ok=False, errors=errors), 400
 
@@ -891,7 +899,8 @@ def pay():
             return redirect(url_for("checkout.cart"))
     elif not items and not addons:
         return redirect(url_for("checkout.cart"))
-    values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1)
+    user = current_user() or {}
+    values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1, user=user)
     if errors:
         return _render_checkout(values, errors, status=400)
 
