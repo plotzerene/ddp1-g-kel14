@@ -473,11 +473,11 @@ html.is-theme-switching body * {
   backdrop-filter: blur(10px) saturate(140%);
 }
 
-/* Header modal auth menempel saat digulir: beri kaca yang sama supaya menyatu. */
+/* Header modal auth menyatu penuh dengan kaca .liquid-glass-modal (tanpa backdrop-filter ganda). */
 .liquid-glass-modal .auth-modal__head {
   background: transparent;
-  -webkit-backdrop-filter: var(--lg-filter);
-  backdrop-filter: var(--lg-filter);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Scrim modal auth (bukan <dialog>, jadi tidak punya ::backdrop) */
