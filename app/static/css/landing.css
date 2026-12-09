@@ -1647,6 +1647,7 @@ html body .cobe-canvas-wrap .globe-pin:not(svg *):not(:disabled):not([aria-disab
 .legend-dot--done { background: #94A3B8; }
 .legend-dot--active { background: #14B8A6; }
 .legend-dot--upcoming { background: #E2E8F0; border: 1px solid #64748B; }
+html[data-theme="dark"] .legend-dot--upcoming { background: #475569; border-color: #94A3B8; }
 
 .sso-strip--soft-yellow {
   background: rgba(13, 148, 136, 0.10);

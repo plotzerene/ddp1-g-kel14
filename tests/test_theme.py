@@ -71,6 +71,71 @@ class ThemeToggleTests(unittest.TestCase):
             self.assertIn("theme-toggle__moon", html, path)
             self.assertNotIn("theme-toggle__sun", html, path)
 
+    def test_prepaint_script_syncs_color_scheme_meta(self):
+        html = self.client.get("/home").get_data(as_text=True)
+        head_section = html.split("</head>", 1)[0]
+        self.assertIn('querySelector(\'meta[name="color-scheme"]\')', head_section)
+
+    def test_dark_liquid_glass_tokens_are_complete_on_body(self):
+        lg = (ROOT / "app/static/css/liquid_glass.css").read_text(encoding="utf-8")
+        body_block = lg.split("body {", 1)[1].split("}", 1)[0]
+        for token in (
+            "--lg-rim:",
+            "--lg-rim-flat:",
+            "--lg-inset:",
+            "--lg-shadow:",
+            "--lg-text:",
+            "--lg-text-muted:",
+            "--lg-scrim:",
+        ):
+            self.assertIn(token, body_block, f"Missing dark-mode token {token} on body")
+        self.assertIn('html[data-theme="dark"] .liquid-glass-badge', lg)
+
+    def test_light_and_dark_overrides_for_shared_ui_controls(self):
+        tokens = (ROOT / "app/static/css/tokens.css").read_text(encoding="utf-8")
+        for selector in (
+            'html[data-theme="light"] .input',
+            'html[data-theme="light"] .select',
+            'html[data-theme="light"] .field__error',
+            'html[data-theme="light"] .chip--warning',
+            'html[data-theme="light"] .segmented',
+            'html[data-theme="dark"] .top-toast',
+            'html[data-theme="dark"] .resv-expired-card',
+        ):
+            self.assertIn(selector, tokens, f"Missing {selector} in tokens.css")
+
+    def test_checkout_and_profile_dark_mode_parity(self):
+        chk = (ROOT / "app/static/css/checkout.css").read_text(encoding="utf-8")
+        for selector in (
+            'html[data-theme="dark"] .pay-channel.is-selected-locked .pay-channel__face',
+            'html[data-theme="dark"] .pay-error-banner',
+            'html[data-theme="dark"] .cancel-dialog',
+            'html[data-theme="dark"] .eticket-modal:not(.liquid-glass-modal)',
+            'html[data-theme="dark"] .btn--outline-danger',
+            'html[data-theme="dark"] .cancel-reason-btn',
+            'html[data-theme="dark"] .profile-avatar',
+            'html[data-theme="dark"] .profile-tab',
+            'html[data-theme="dark"] .order-status-pill--paid',
+            'html[data-theme="dark"] .order-status-pill--cancelled',
+            'html[data-theme="dark"] .profile-alert--danger',
+            'html[data-theme="dark"] .toggle-pwd-btn',
+        ):
+            self.assertIn(selector, chk, f"Missing {selector} in checkout.css")
+
+        profile_tpl = (
+            ROOT / "app/blueprints/checkout/templates/checkout/profile.html"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("<style>", profile_tpl)
+
+    def test_assistant_and_auth_light_dark_contrast(self):
+        assistant = (ROOT / "app/static/css/assistant.css").read_text(encoding="utf-8")
+        auth = (ROOT / "app/static/css/auth.css").read_text(encoding="utf-8")
+        self.assertIn('html[data-theme="light"] .ai-panel', assistant)
+        self.assertIn('html[data-theme="light"] .ai-avatar', assistant)
+        self.assertIn('html[data-theme="light"] .ai-msg--bot::before', assistant)
+        self.assertIn('html[data-theme="light"] .auth-feedback', auth)
+        self.assertIn('html[data-theme="dark"] .profile-popover__item--danger', auth)
+
 
 if __name__ == "__main__":
     unittest.main()

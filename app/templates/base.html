@@ -20,6 +20,8 @@
         if (savedTheme !== "light" && savedTheme !== "dark") savedTheme = "dark";
         document.documentElement.setAttribute("data-theme", savedTheme);
         document.documentElement.classList.toggle("dark", savedTheme === "dark");
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute("content", savedTheme);
       } catch (e) {
         document.documentElement.setAttribute("data-theme", "dark");
         document.documentElement.classList.add("dark");

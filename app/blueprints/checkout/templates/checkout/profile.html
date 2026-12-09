@@ -395,57 +395,6 @@
   <div id="profile-eticket-body"></div>
 </dialog>
 
-<style>
-  .profile-alert {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.4;
-    margin-bottom: 16px;
-    border: 1px solid transparent;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    font-family: inherit;
-  }
-  .profile-alert--success {
-    background: rgba(16, 185, 129, 0.12);
-    border-color: rgba(16, 185, 129, 0.3);
-    color: #34d399;
-  }
-  .profile-alert--danger {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.3);
-    color: #f87171;
-  }
-  .profile-alert__icon {
-    width: 20px;
-    height: 20px;
-    flex-shrink: 0;
-  }
-  .toggle-pwd-btn {
-    position: absolute;
-    right: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: transparent;
-    border: none;
-    color: #94a3b8;
-    cursor: pointer;
-    padding: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.2s ease;
-  }
-  .toggle-pwd-btn:hover {
-    color: #f8fafc;
-  }
-</style>
-
 <!-- POP-OUT MODAL UBAH KATA SANDI (Liquid Glass Theme) -->
 <dialog class="eticket-modal liquid-glass-modal" id="change-password-modal" aria-labelledby="change-password-title">
   <div class="eticket-modal__head">

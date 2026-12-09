@@ -37,6 +37,11 @@
   background: rgba(15, 23, 42, 0.12);
 }
 
+html[data-theme="dark"] .auth-member-logout:hover,
+html.dark .auth-member-logout:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .auth-modal {
   position: fixed;
   inset: 0;
@@ -153,6 +158,14 @@ html:not([data-theme="dark"]) body[data-step="profile"] .auth-modal__panel {
   border-color: rgba(239, 68, 68, 0.45);
   background: rgba(239, 68, 68, 0.14);
   color: var(--color-destructive);
+}
+
+html[data-theme="light"] .auth-feedback {
+  color: #15803D;
+}
+
+html[data-theme="light"] .auth-feedback.is-error {
+  color: #B91C1C;
 }
 
 .auth-form {
@@ -484,6 +497,10 @@ html.dark .auth-lock-badge {
   color: var(--color-success);
 }
 
+html[data-theme="light"] .auth-success-icon {
+  color: #15803D;
+}
+
 .auth-guard-notice {
   margin-bottom: var(--space-3);
   padding: 11px 14px;
@@ -646,7 +663,7 @@ html.dark .auth-member-avatar {
   margin-top: 4px;
   padding: 2px 10px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(0, 104, 117, 0.24);
   background: rgba(120, 120, 128, 0.14);
   color: #006875;
   font-size: 0.7rem;
@@ -682,7 +699,12 @@ html[data-theme="dark"] .profile-popover__ui-badge {
 }
 
 .profile-popover__item--danger {
-  color: #EF4444;
+  color: #DC2626;
+}
+
+html[data-theme="dark"] .profile-popover__item--danger,
+html.dark .profile-popover__item--danger {
+  color: #F87171;
 }
 
 .location-sheet {
