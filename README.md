@@ -20,7 +20,7 @@
 
 <p>
   <a href="https://ddp1-g-kel14.vercel.app">Live Demo</a> &middot;
-  <a href="https://youtu.be/VIDEO_DEMO_PLACEHOLDER">Video Demonstrasi (YouTube)</a> &middot;
+  <a href="https://youtu.be/Kwc4KK8ZK-k">Video Demonstrasi (YouTube)</a> &middot;
   <a href="#arsitektur-sistem-dan-alur-data">Arsitektur</a> &middot;
   <a href="#menjalankan-secara-lokal">Menjalankan Lokal</a>
 </p>
