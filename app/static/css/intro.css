@@ -422,12 +422,6 @@ html.is-leaving-to-home .intro__gate-card {
   letter-spacing: 0.01em;
 }
 
-.intro__oauth-svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-
 .intro__gate-register {
   margin: 2px 0 0;
   font-size: 13px;

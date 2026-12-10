@@ -19,6 +19,7 @@ from flask import Blueprint, jsonify, request
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
 from ...shared_state import get_event
 from ..events import COLDPLAY_INFO
+from engines.catalog_engine import display_rating
 
 try:  # Python.org di macOS tidak membawa sertifikat CA; certifi menambalnya.
     import certifi
@@ -79,7 +80,7 @@ def movies_mentioned(reply: str) -> list[dict]:
             "id": m["id"], "title": m["title"],
             "poster": (ev and asset_url(ev.poster)) or asset_url(POSTER_FALLBACK_REL) or "",
             "url": f"/movie/{m['id']}",
-            "rating": str(m.get("rating", "")),
+            "rating": str(display_rating(m) or ""),
             "genre": " / ".join(m.get("genres", [])[:2]),
         })
     return cards

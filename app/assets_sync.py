@@ -13,6 +13,7 @@ fallback (video prosedural / placeholder foto).
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -97,8 +98,11 @@ def plan_sync(source_dir: Path = SOURCE_DIR) -> dict[Path, str]:
 
 
 def sync_reference_assets(source_dir: Path = SOURCE_DIR, target_dir: Path = STATIC_ASSET_DIR) -> SyncReport:
-    """Salin file yang baru/berubah saja (dibandingkan ukuran & waktu modifikasi)."""
-    if not source_dir.is_dir():
+    """Salin file yang baru/berubah saja (dibandingkan ukuran & waktu modifikasi).
+
+    Di lingkungan Vercel (filesystem read-only), lewati penulisan disk agar tidak gagal OSError.
+    """
+    if os.environ.get("VERCEL") or not source_dir.is_dir():
         return SyncReport(source_found=False, missing=list(CANONICAL_NAMES))
     report = SyncReport(source_found=True)
     for source, relative in plan_sync(source_dir).items():
@@ -107,9 +111,12 @@ def sync_reference_assets(source_dir: Path = SOURCE_DIR, target_dir: Path = STAT
         if target.is_file() and target.stat().st_size == stat.st_size and target.stat().st_mtime >= stat.st_mtime:
             report.unchanged += 1
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        report.copied.append(relative)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            report.copied.append(relative)
+        except OSError:
+            return SyncReport(source_found=False, missing=list(CANONICAL_NAMES))
     report.missing = [name for name in CANONICAL_NAMES if not (target_dir / name).is_file()]
     return report
 
@@ -121,8 +128,9 @@ def asset_exists(relative: str) -> bool:
     if not relative:
         return False
     return (
-        (STATIC_ASSET_DIR / relative).is_file()
-        or (APP_DIR / "static" / relative).is_file()
+        (APP_DIR / "static" / relative).is_file()
+        or (APP_DIR / "static" / "images" / relative).is_file()
+        or (STATIC_ASSET_DIR / relative).is_file()
     )
 
 
@@ -130,10 +138,12 @@ def asset_url(relative: str) -> str | None:
     """URL statis sebuah aset, atau None bila filenya tidak ada."""
     if not relative:
         return None
-    if (STATIC_ASSET_DIR / relative).is_file():
-        return f"{ASSET_URL_PREFIX}/{relative}"
     if (APP_DIR / "static" / relative).is_file():
         return f"/static/{relative}"
+    if (APP_DIR / "static" / "images" / relative).is_file():
+        return f"/static/images/{relative}"
+    if (STATIC_ASSET_DIR / relative).is_file():
+        return f"{ASSET_URL_PREFIX}/{relative}"
     return None
 
 

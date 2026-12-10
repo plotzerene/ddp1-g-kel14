@@ -1,17 +1,21 @@
 """
 TiketPOV — pemesanan tiket dengan visualizer POV 3D (proyek DDP 1).
 
-`create_app()` adalah application factory yang mendaftarkan Blueprint.
-/            → landing     (Teammate 1)  seru juga guis (deno note aowkaowkaokw)
-/visualizer  → visualizer  (peta 2D + POV 3D + mesin Python) 
-/checkout    → checkout    (Teammate 2)
+`create_app()` adalah application factory yang mendaftarkan seluruh Blueprint:
+/            → welcome     (pre-landing 2.5D Nusantara)
+/home        → landing     (katalog live, rekomendasi personal, & promo)
+/onboarding  → onboarding  (wizard 3 langkah + ML content-based recommender)
+/visualizer  → visualizer  (peta 2D + POV 3D + mesin geometri Python)
+/checkout    → checkout    (keranjang, pembayaran QRIS dinamis, e-tiket, pesanan)
+/qris        → qris        (konverter QRIS statis → dinamis EMVCo CRC16)
+/auth        → auth        (akun lokal, SSO UI CAS 2.0, Google OAuth 2.0 + PKCE)
 """
 from __future__ import annotations
 
 import os
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request, url_for
+from flask import Flask, jsonify, render_template, request, session, url_for
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
 from .db import SoldSeatStore, check_db_health, init_db, resolve_db_config, resolve_db_path
@@ -26,11 +30,12 @@ from .shared_state import (
     is_guest_checkout,
 )
 
+
 def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY", DEV_SECRET_KEY),
+        SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY") or os.environ.get("SECRET_KEY") or DEV_SECRET_KEY,
         MAX_CONTENT_LENGTH=4 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -64,15 +69,19 @@ def create_app(config: dict | None = None) -> Flask:
     from .blueprints.events import events_bp
     from .blueprints.intro import intro_bp
     from .blueprints.landing import landing_bp
+    from .blueprints.onboarding import onboarding_bp
     from .blueprints.qris import qris_bp
     from .blueprints.visualizer import visualizer_bp
     from .blueprints.visualizer.routes import studio_pov
+    from .blueprints.welcome import welcome_bp
 
+    app.register_blueprint(welcome_bp)
     app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(assistant_bp)
     app.register_blueprint(intro_bp)
     app.register_blueprint(events_bp)
     app.register_blueprint(landing_bp)
+    app.register_blueprint(onboarding_bp)
     app.register_blueprint(qris_bp)
     app.register_blueprint(visualizer_bp, url_prefix="/visualizer")
     app.register_blueprint(checkout_bp)
@@ -91,13 +100,32 @@ def create_app(config: dict | None = None) -> Flask:
     def inject_globals() -> dict:
         try:
             # Tombol "Masuk dengan SSO UI" & "Masuk dengan Google": redirect OAuth/CAS server-side.
-            next_here = request.full_path.rstrip("?")
-            sso_ui_login_url = url_for("auth.sso_login", next=next_here)
-            google_login_url = url_for("auth.google_login", next=next_here)
+            current_path = request.full_path.rstrip("?") if request.path else "/home"
+            if current_path.startswith(("/auth/", "/intro")) or current_path == "/":
+                next_target = "/home"
+            else:
+                next_target = current_path
+            sso_ui_login_url = url_for("auth.sso_login", next=next_target)
+            google_login_url = url_for("auth.google_login", next=next_target)
         except RuntimeError:
-            sso_ui_login_url = "/auth/sso/login"
-            google_login_url = "/auth/google/login"
+            sso_ui_login_url = "/auth/sso/login?next=/home"
+            google_login_url = "/auth/google/login?next=/home"
         user = current_user()
+        user_city = None
+        user_has_prefs = False
+        if user:
+            try:
+                from engines.preferences_store import get_preferences
+                prefs = get_preferences(user.get("user_id") or user.get("id"))
+                if prefs:
+                    user_city = prefs.get("city")
+                    user_has_prefs = not prefs.get("onboarding_skipped")
+            except Exception:
+                pass
+        if not user_city:
+            user_city = session.get("selected_city") or None
+        if user_city:
+            user_city = str(user_city).strip().upper()
         ticket_count = Cart().count
         merch_count = MerchCart().count
         return {
@@ -112,6 +140,8 @@ def create_app(config: dict | None = None) -> Flask:
             "current_user": user,
             "is_authenticated": bool(user),
             "is_guest_checkout": is_guest_checkout(),
+            "user_city": user_city,
+            "user_has_prefs": user_has_prefs,
         }
 
     @app.get("/healthz")

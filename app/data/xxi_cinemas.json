@@ -1,0 +1,202 @@
+{
+  "source": "Cinema XXI Indonesia",
+  "cities": [
+    "JABODETABEK",
+    "BANDUNG",
+    "SURABAYA",
+    "MALANG",
+    "YOGYAKARTA",
+    "MAKASSAR"
+  ],
+  "cinemas": [
+    {
+      "id": "plaza-senayan-xxi",
+      "name": "Plaza Senayan XXI",
+      "city_group": "JABODETABEK",
+      "city": "Jakarta Pusat",
+      "address": "Plaza Senayan Lt. 5, Jl. Asia Afrika No. 8, Gelora, Tanah Abang, Jakarta Pusat 10270",
+      "distance": "2.4 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-imax"]
+    },
+    {
+      "id": "grand-indonesia-xxi",
+      "name": "Grand Indonesia XXI",
+      "city_group": "JABODETABEK",
+      "city": "Jakarta Pusat",
+      "address": "Grand Indonesia West Mall Lt. 8, Jl. M.H. Thamrin No. 1, Kebon Melati, Tanah Abang, Jakarta Pusat 10310",
+      "distance": "1.8 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-4dx"]
+    },
+    {
+      "id": "pondok-indah-2-xxi",
+      "name": "Pondok Indah 2 XXI",
+      "city_group": "JABODETABEK",
+      "city": "Jakarta Selatan",
+      "address": "Pondok Indah Mall 2 Lt. 3, Jl. Metro Pondok Indah Kav. IV, Kebayoran Lama, Jakarta Selatan 12310",
+      "distance": "6.2 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "gandaria-city-xxi",
+      "name": "Gandaria City XXI",
+      "city_group": "JABODETABEK",
+      "city": "Jakarta Selatan",
+      "address": "Gandaria City Mall Lt. 2, Jl. Sultan Iskandar Muda, Kebayoran Lama Utara, Jakarta Selatan 12240",
+      "distance": "5.1 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "kota-kasablanka-xxi",
+      "name": "Kota Kasablanka XXI",
+      "city_group": "JABODETABEK",
+      "city": "Jakarta Selatan",
+      "address": "Kota Kasablanka Mall Lt. 2, Jl. Casablanca Raya Kav. 88, Menteng Dalam, Tebet, Jakarta Selatan 12870",
+      "distance": "4.3 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-4dx"]
+    },
+    {
+      "id": "margo-city-xxi",
+      "name": "Margo City XXI",
+      "city_group": "JABODETABEK",
+      "city": "Depok",
+      "address": "Margo City Mall Lt. 3, Jl. Margonda Raya No. 358, Kemiri Muka, Beji, Kota Depok 16423",
+      "distance": "14.5 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "aeon-bsd-xxi",
+      "name": "AEON Mall BSD City XXI",
+      "city_group": "JABODETABEK",
+      "city": "Tangerang",
+      "address": "AEON Mall BSD City Lt. 3, Jl. BSD Raya Utama, Pagedangan, Kabupaten Tangerang 15345",
+      "distance": "22.0 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "sms-serpong-xxi",
+      "name": "Summarecon Mall Serpong XXI",
+      "city_group": "JABODETABEK",
+      "city": "Tangerang",
+      "address": "Summarecon Mall Serpong Lt. 2, Jl. Boulevard Raya Gading Serpong, Kelapa Dua, Tangerang 15810",
+      "distance": "24.8 km dari lokasimu",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "ciwalk-xxi",
+      "name": "Ciwalk XXI",
+      "city_group": "BANDUNG",
+      "city": "Bandung",
+      "address": "Cihampelas Walk Lt. 2, Jl. Cihampelas No. 160, Cipaganti, Coblong, Kota Bandung 40131",
+      "distance": "2.1 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere"]
+    },
+    {
+      "id": "tsm-bandung-xxi",
+      "name": "Trans Studio Mall XXI",
+      "city_group": "BANDUNG",
+      "city": "Bandung",
+      "address": "Trans Studio Mall Bandung Lt. 2, Jl. Jenderal Gatot Subroto No. 289, Cibangkong, Batununggal, Kota Bandung 40273",
+      "distance": "3.8 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "pvj-bandung-xxi",
+      "name": "Paris Van Java XXI",
+      "city_group": "BANDUNG",
+      "city": "Bandung",
+      "address": "Paris Van Java Resort Lifestyle Place, Jl. Sukajadi No. 131-139, Cipedes, Sukajadi, Kota Bandung 40162",
+      "distance": "4.5 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-4dx"]
+    },
+    {
+      "id": "tp5-surabaya-xxi",
+      "name": "Tunjungan Plaza 5 XXI",
+      "city_group": "SURABAYA",
+      "city": "Surabaya",
+      "address": "Tunjungan Plaza 5 Lt. 5, Jl. Jenderal Basuki Rachmat No. 8-12, Kedungdoro, Tegalsari, Kota Surabaya 60261",
+      "distance": "1.5 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "pakuwon-mall-xxi",
+      "name": "Pakuwon Mall XXI",
+      "city_group": "SURABAYA",
+      "city": "Surabaya",
+      "address": "Pakuwon Mall Lt. 2, Jl. Puncak Indah Lontar No. 2, Babatan, Wiyung, Kota Surabaya 60216",
+      "distance": "8.4 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    },
+    {
+      "id": "ciputra-world-xxi",
+      "name": "Ciputra World XXI",
+      "city_group": "SURABAYA",
+      "city": "Surabaya",
+      "address": "Ciputra World Surabaya Lt. 4, Jl. Mayjen Sungkono No. 89, Gunung Sari, Dukuhpakis, Kota Surabaya 60224",
+      "distance": "5.2 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-4dx"]
+    },
+    {
+      "id": "araya-malang-xxi",
+      "name": "Araya XXI",
+      "city_group": "MALANG",
+      "city": "Malang",
+      "address": "Plaza Araya Lt. 2, Jl. Blimbing Indah Megah No. 2, Purwodadi, Blimbing, Kota Malang 65126",
+      "distance": "4.2 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere"]
+    },
+    {
+      "id": "dieng-malang-xxi",
+      "name": "Dieng XXI",
+      "city_group": "MALANG",
+      "city": "Malang",
+      "address": "Cyber Mall (Plaza Dieng) Lt. 2, Jl. Raya Langsep No. 2, Pisang Candi, Sukun, Kota Malang 65146",
+      "distance": "2.9 km dari pusat kota",
+      "supported_studios": ["xxi-regular"]
+    },
+    {
+      "id": "mandala-malang-xxi",
+      "name": "Mandala XXI",
+      "city_group": "MALANG",
+      "city": "Malang",
+      "address": "Malang Plaza / Jl. Agus Salim No. 28, Kiduldalem, Klojen, Kota Malang 65119",
+      "distance": "0.9 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-imax"]
+    },
+    {
+      "id": "ambarrukmo-xxi",
+      "name": "Ambarrukmo XXI",
+      "city_group": "YOGYAKARTA",
+      "city": "Yogyakarta",
+      "address": "Plaza Ambarrukmo Lt. 3, Jl. Laksda Adisucipto KM 6, Caturtunggal, Depok, Sleman, DI Yogyakarta 55281",
+      "distance": "4.6 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere", "xxi-imax"]
+    },
+    {
+      "id": "empire-xxi",
+      "name": "Empire XXI",
+      "city_group": "YOGYAKARTA",
+      "city": "Yogyakarta",
+      "address": "Jl. Urip Sumoharjo No. 104, Klitren, Gondokusuman, Kota Yogyakarta 55222",
+      "distance": "2.0 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere"]
+    },
+    {
+      "id": "panakkukang-xxi",
+      "name": "Panakkukang XXI",
+      "city_group": "MAKASSAR",
+      "city": "Makassar",
+      "address": "Mall Panakkukang Lt. 3, Jl. Boulevard Raya No. 1, Masale, Panakkukang, Kota Makassar 90231",
+      "distance": "3.7 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-premiere"]
+    },
+    {
+      "id": "tsm-makassar-xxi",
+      "name": "TSM Makassar XXI",
+      "city_group": "MAKASSAR",
+      "city": "Makassar",
+      "address": "Trans Studio Mall Makassar Lt. 2, Jl. Metro Tanjung Bunga, Maccini Sombala, Tamalate, Kota Makassar 90224",
+      "distance": "5.4 km dari pusat kota",
+      "supported_studios": ["xxi-regular", "xxi-imax", "xxi-premiere"]
+    }
+  ]
+}

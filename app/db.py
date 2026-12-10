@@ -350,6 +350,17 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_user_addresses_owner ON user_addresses(owner_key, created_at)",
     """
+    CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id INTEGER PRIMARY KEY,
+        age INTEGER,
+        city TEXT,
+        favorite_genres TEXT,
+        liked_movie_ids TEXT,
+        onboarding_skipped INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS rate_limits (
         bucket_key TEXT PRIMARY KEY,
         count INTEGER NOT NULL,
@@ -370,6 +381,7 @@ ALL_TABLES: tuple[str, ...] = (
     "addon_cart_items",
     "merch_cart_items",
     "user_addresses",
+    "user_preferences",
     "rate_limits",
 )
 

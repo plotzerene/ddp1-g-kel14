@@ -43,28 +43,44 @@
     } catch (e) {}
   }
 
-  function syncFromStorage() {
-    var current = readStoredTheme() || "dark";
-    root.setAttribute("data-theme", current);
-    render();
-  }
+  var switchRaf = 0;
 
-  if (btn) {
-    btn.addEventListener("click", function () {
-      var next = effectiveTheme() === "dark" ? "light" : "dark";
-      // Transisi warna singkat (lihat liquid_glass.css) lalu dilepas lagi agar tidak membebani interaksi lain.
-      root.classList.add("is-theme-switching");
-      window.clearTimeout(btn._switchTimer);
-      btn._switchTimer = window.setTimeout(function () {
-        root.classList.remove("is-theme-switching");
-      }, 340);
-      root.setAttribute("data-theme", next);
+  function applyThemeInstant(next, persist) {
+    if (switchRaf && window.cancelAnimationFrame) {
+      window.cancelAnimationFrame(switchRaf);
+      switchRaf = 0;
+    }
+    root.classList.add("theme-instant-switch");
+    root.setAttribute("data-theme", next);
+    if (persist) {
       try {
         localStorage.setItem(KEY, next);
       } catch (e) {
         // Penyimpanan diblokir: tema tetap berlaku untuk sesi ini.
       }
-      render();
+    }
+    render();
+    // Paksa reflow sinkron agar seluruh warna tema langsung berubah 0ms sebelum kelas dilepas.
+    void root.offsetHeight;
+    if (window.requestAnimationFrame) {
+      switchRaf = window.requestAnimationFrame(function () {
+        root.classList.remove("theme-instant-switch");
+        switchRaf = 0;
+      });
+    } else {
+      root.classList.remove("theme-instant-switch");
+    }
+  }
+
+  function syncFromStorage() {
+    var current = readStoredTheme() || "dark";
+    applyThemeInstant(current, false);
+  }
+
+  if (btn) {
+    btn.addEventListener("click", function () {
+      var next = effectiveTheme() === "dark" ? "light" : "dark";
+      applyThemeInstant(next, true);
     });
   }
 

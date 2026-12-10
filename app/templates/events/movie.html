@@ -65,10 +65,19 @@
       </header>
 
       <div class="movie-badges-row">
-        {% if movie.rating %}
+        {% if not is_coming_soon and display_rating %}
         <span class="meta-badge meta-badge-rating rating-star">
           <svg class="i" aria-hidden="true"><use href="#i-star"/></svg>
-          <span>IMDb <strong>{{ movie.rating }}</strong> / 10</span>
+          <span>IMDb <strong>{{ display_rating }}</strong> / 10</span>
+        </span>
+        {% elif is_coming_soon %}
+        <span class="meta-badge meta-badge-neutral">
+          <span>Segera Tayang{% if release_date %} &bull; {{ release_date }}{% endif %}</span>
+        </span>
+        {% endif %}
+        {% if movie.year %}
+        <span class="meta-badge meta-badge-neutral">
+          <span>Rilis: {{ movie.year }}</span>
         </span>
         {% endif %}
         {% if movie.duration %}
@@ -146,7 +155,7 @@
           </button>
           <a class="detail__cta liquid-glass-pill liquid-glass-pill--accent" href="{{ buy_url }}">
             <svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg>
-            Pilih Jadwal &amp; Kursi &rarr;
+            {% if is_coming_soon %}Pilih Jadwal &amp; Kursi (Segera Tayang) &rarr;{% else %}Pilih Jadwal &amp; Kursi &rarr;{% endif %}
           </a>
         </div>
       </div>
@@ -154,7 +163,25 @@
   </section>
 
   {# Schedule & Location View (FigCraft 02B #2208 / #3944) #}
-  {% if date_list and cinema_list %}
+  {% if is_coming_soon %}
+  <section class="schedule-section schedule-section--upcoming" id="jadwal-lokasi" aria-labelledby="jadwal-heading">
+    <header class="schedule-movie-bar">
+      <div class="schedule-movie-bar__meta">
+        <h2 class="schedule-title" id="jadwal-heading">{{ movie.title }} &bull; Segera Tayang</h2>
+        <p class="schedule-sub">
+          Jadwal tayang bioskop belum dibuka.{% if release_date %} Perkiraan rilis: {{ release_date }}.{% endif %}
+          {% if cinema_list and cinema_list[0].studios %}
+          Estimasi tiket: {% for st in cinema_list[0].studios %}{{ st.type }} ({{ st.price | rupiah_short }}){% if not loop.last %} &bull; {% endif %}{% endfor %}.
+          {% endif %}
+        </p>
+      </div>
+      <span class="status-badge-inline">
+        <span class="status-tayang-pill__dot" aria-hidden="true"></span>
+        <span>Segera Tayang</span>
+      </span>
+    </header>
+  </section>
+  {% elif date_list and cinema_list %}
   <section class="schedule-section" id="jadwal-lokasi" aria-labelledby="jadwal-heading">
     <header class="schedule-movie-bar">
       <div class="schedule-movie-bar__meta">
@@ -169,16 +196,18 @@
 
     <div class="schedule-filter-row">
       <div class="schedule-dropdowns">
-        <label class="filter-dropdown" aria-label="Filter Kota">
+        <button type="button" class="filter-dropdown filter-dropdown--city liquid-glass-pill" id="schedule-city-trigger" data-open-location-sheet aria-label="Pilih lokasi kota">
           <svg class="i" aria-hidden="true"><use href="#i-pin"/></svg>
           <span>Kota:</span>
-          <select id="filter-city">
-            <option value="all">Semua Kota</option>
-            {% for city in city_list %}
-            <option value="{{ city }}">{{ city }}</option>
-            {% endfor %}
-          </select>
-        </label>
+          <strong class="filter-dropdown__city-val" data-city-label>{{ user_city or 'JABODETABEK' }}</strong>
+          <span class="filter-dropdown__caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <select id="filter-city" hidden aria-hidden="true" tabindex="-1">
+          <option value="all">Semua Kota</option>
+          {% for city in city_list %}
+          <option value="{{ city }}">{{ city }}</option>
+          {% endfor %}
+        </select>
 
         <label class="filter-dropdown filter-dropdown-wide" aria-label="Filter Format Bioskop">
           <span>Bioskop:</span>
@@ -207,7 +236,7 @@
     <div class="cinema-list" id="cinema-list">
       {% for cinema in cinema_list %}
       {% set outer_first = loop.first %}
-      <article class="cinema-card{% if outer_first %} is-selected{% endif %}" data-city="{{ cinema.city }}">
+      <article class="cinema-card{% if outer_first %} is-selected{% endif %}" data-city="{{ cinema.city_group | default(cinema.city) }}">
         <header class="cinema-card__head">
           <div class="cinema-card__left">
             <h3 class="cinema-card__name">{{ cinema.name }}</h3>

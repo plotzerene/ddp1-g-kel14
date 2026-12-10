@@ -195,7 +195,7 @@ html:not([data-theme]) body:is([data-step="landing"], [data-step="detail"], [dat
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
-  transition: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.38s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.38s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Hover: terangkat 2px + kilau specular atas-kiri yang menguat (tanpa filter kusam). */
@@ -331,7 +331,7 @@ html.dark .liquid-glass-badge {
   padding: 0;
   border-radius: 9999px;
   cursor: pointer;
-  transition: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.38s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.38s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .liquid-glass-switch:hover {
@@ -353,14 +353,17 @@ html.dark .liquid-glass-badge {
   transform: rotate(-28deg) scale(0.92);
 }
 
-/* Transisi warna saat tema berganti (kelas dipasang theme.js selama 320ms) */
-html.is-theme-switching body,
-html.is-theme-switching body * {
-  transition:
-    background-color 320ms ease,
-    border-color 320ms ease,
-    color 320ms ease,
-    fill 320ms ease !important;
+/* Perubahan tema instan 0ms untuk seluruh elemen, kecuali animasi rotasi ikon bulan. */
+html.theme-instant-switch,
+html.theme-instant-switch *,
+html.theme-instant-switch *::before,
+html.theme-instant-switch *::after {
+  transition: none !important;
+}
+
+html.theme-instant-switch .theme-toggle__moon,
+html.theme-instant-switch .liquid-glass-switch svg {
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
 /* 4. Dock telemetri melayang
@@ -532,8 +535,9 @@ dialog.liquid-glass-modal[open],
     animation: none;
   }
 
-  html.is-theme-switching body,
-  html.is-theme-switching body * {
+  .liquid-glass-switch svg,
+  html.theme-instant-switch .theme-toggle__moon,
+  html.theme-instant-switch .liquid-glass-switch svg {
     transition: none !important;
   }
 }
@@ -823,4 +827,102 @@ body.is-theater-open .ai-widget.tikbuddy-root {
   .ai-widget.tikbuddy-root .ai-panel {
     max-height: calc(100dvh - 120px);
   }
+}
+
+/* ==========================================================================
+   Kontras Tinggi Tombol Layar Penuh (#btn-fullscreen), Perkecil (#btn-exit-fullscreen),
+   dan Kontrol Media Fullscreen — Anti-Hitam di Semua State (Light & Dark Mode)
+   Dimuat paling akhir agar menang atas :root .viewport .liquid-glass-pill:hover.
+   ========================================================================== */
+html[data-theme="light"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill,
+html[data-theme="light"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit,
+html[data-theme="light"] .fullscreen-hud .theater-controls .viewport-media-bar__btn {
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  color: #0F172A;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+html[data-theme="light"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill .icon,
+html[data-theme="light"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit .icon,
+html[data-theme="light"] .fullscreen-hud .theater-controls .viewport-media-bar__btn .icon {
+  color: #0F172A;
+  stroke: currentColor;
+}
+
+html[data-theme="light"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:hover,
+html[data-theme="light"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:focus-visible,
+html[data-theme="light"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:hover,
+html[data-theme="light"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:focus-visible,
+html[data-theme="light"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:hover,
+html[data-theme="light"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:focus-visible {
+  background: rgba(255, 255, 255, 1);
+  border-color: rgba(0, 104, 117, 0.45);
+  color: #0F172A;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18);
+  transform: translateY(-1px);
+}
+
+html[data-theme="light"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:active,
+html[data-theme="light"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:active,
+html[data-theme="light"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:active {
+  background: rgba(241, 245, 249, 1);
+  color: #0F172A;
+  transform: scale(0.97);
+}
+
+html[data-theme="dark"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill,
+html.dark .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill,
+html[data-theme="dark"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit,
+html.dark .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit,
+html[data-theme="dark"] .fullscreen-hud .theater-controls .viewport-media-bar__btn,
+html.dark .fullscreen-hud .theater-controls .viewport-media-bar__btn {
+  background: rgba(51, 65, 85, 0.88);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  color: #FFFFFF;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+}
+
+html[data-theme="dark"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill .icon,
+html.dark .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill .icon,
+html[data-theme="dark"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit .icon,
+html.dark .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit .icon,
+html[data-theme="dark"] .fullscreen-hud .theater-controls .viewport-media-bar__btn .icon,
+html.dark .fullscreen-hud .theater-controls .viewport-media-bar__btn .icon {
+  color: #FFFFFF;
+  stroke: currentColor;
+}
+
+html[data-theme="dark"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:hover,
+html.dark .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:hover,
+html[data-theme="dark"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:focus-visible,
+html.dark .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:focus-visible,
+html[data-theme="dark"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:hover,
+html.dark .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:hover,
+html[data-theme="dark"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:focus-visible,
+html.dark .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:focus-visible,
+html[data-theme="dark"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:hover,
+html.dark .fullscreen-hud .theater-controls .viewport-media-bar__btn:hover,
+html[data-theme="dark"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:focus-visible,
+html.dark .fullscreen-hud .theater-controls .viewport-media-bar__btn:focus-visible {
+  background: rgba(71, 85, 105, 0.96);
+  border-color: rgba(45, 212, 191, 0.72);
+  color: #FFFFFF;
+  box-shadow: 0 8px 22px rgba(13, 148, 136, 0.30);
+  transform: translateY(-1px);
+}
+
+html[data-theme="dark"] .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:active,
+html.dark .viewport:not(.is-fullscreen-theater) #btn-fullscreen.viewport__expand-btn.liquid-glass-pill:active,
+html[data-theme="dark"] .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:active,
+html.dark .fullscreen-hud #btn-exit-fullscreen.fullscreen-hud__exit:active,
+html[data-theme="dark"] .fullscreen-hud .theater-controls .viewport-media-bar__btn:active,
+html.dark .fullscreen-hud .theater-controls .viewport-media-bar__btn:active {
+  background: rgba(51, 65, 85, 1);
+  color: #FFFFFF;
+  transform: scale(0.97);
 }

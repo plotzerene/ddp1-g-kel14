@@ -33,19 +33,24 @@ RATE_LIMIT_RULES: dict[tuple[str, str], tuple[int, int]] = {
     ("POST", "/checkout/api/addresses"): (15, 300),
     ("POST", "/checkout/api/addresses/delete"): (20, 300),
     ("POST", "/qris/api/convert"): (30, 60),
+    ("POST", "/api/onboarding/preferences"): (20, 300),
+    ("POST", "/api/onboarding/skip"): (30, 300),
+    ("POST", "/api/onboarding/reset"): (20, 300),
+    ("POST", "/api/city"): (60, 60),
     ("GET", "heatmap"): (30, 60),
 }
 
-# Content-Security-Policy: semua aset self-hosted; `wasm-unsafe-eval` + `blob:` hanya untuk Three.js GLTF/DRACO.
+# Content-Security-Policy: aset self-hosted + poster TMDB + embed trailer YouTube; `wasm-unsafe-eval` + `blob:` untuk Three.js GLTF/DRACO.
 DEFAULT_CSP = "; ".join(
     (
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https://image.tmdb.org https://i.ytimg.com",
         "font-src 'self' data:",
         "media-src 'self' blob:",
         "connect-src 'self' blob: data:",
+        "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com",
         "worker-src 'self' blob:",
         "object-src 'none'",
         "base-uri 'self'",

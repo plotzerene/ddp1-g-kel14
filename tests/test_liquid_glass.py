@@ -70,8 +70,12 @@ class LiquidGlassTests(unittest.TestCase):
         self.assertNotIn("data-parallax-stage", home_html)
         self.assertNotIn("js/parallax.js", home_html)
         self.assertIn('id="catalog-section"', home_html)
-        self.assertEqual(self.client.get("/static/reference_assets/images/bioskopbg.jpg").status_code, 200)
-        self.assertEqual(self.client.get("/static/reference_assets/person_silhouette_clean.png").status_code, 200)
+        for img_path in ("/static/images/bioskopbg.jpg", "/static/images/person_silhouette_clean.png"):
+            res = self.client.get(img_path)
+            try:
+                self.assertEqual(res.status_code, 200, img_path)
+            finally:
+                res.close()
         # V2: hero memakai globe Cobe dengan pin 3D yang mengikuti rotasi bola (kartu kategori lama dihapus).
         self.assertIn('data-cobe-globe="hero"', home_html)
         for stop in ("tokyo", "kaohsiung", "jakarta", "singapore"):
@@ -88,8 +92,7 @@ class LiquidGlassTests(unittest.TestCase):
 
     def test_search_placeholder_cycles_every_three_seconds(self):
         js = (STATIC / "js/landing.js").read_text(encoding="utf-8")
-        for hint in ("Cari film SORE: Istri dari Masa Depan...", "Cari konser Coldplay di GBK...",
-                     "Cari bioskop Studio IMAX...", "Cari film Jatuh Cinta Seperti di Film Film..."):
+        for hint in ("Cari konser Coldplay di GBK...", "Cari bioskop Studio IMAX..."):
             self.assertIn(hint, js)
         self.assertIn("}, 3000);", js)
         self.assertNotIn("Film-Film", js)

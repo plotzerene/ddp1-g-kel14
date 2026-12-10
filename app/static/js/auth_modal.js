@@ -330,6 +330,20 @@
       }
       return;
     }
+
+    // Arahkan user baru (belum mengisi preferensi) ke halaman /onboarding
+    try {
+      var stRes = await fetch("/api/onboarding/status", { headers: { Accept: "application/json" } });
+      if (stRes.ok) {
+        var stData = await stRes.json();
+        if (stData && stData.city) setCity(stData.city);
+        if (stData && stData.needs_onboarding) {
+          window.location.href = "/onboarding";
+          return;
+        }
+      }
+    } catch (e) { /* abaikan bila gagal cek status onboarding */ }
+
     if (document.getElementById("intro-gate") || window.location.pathname === "/" || window.location.pathname === "/intro") {
       window.setTimeout(function () {
         if (window.TitiketTransition && typeof window.TitiketTransition.fadeOutAndGo === "function") {
@@ -425,14 +439,17 @@
     if (oauthBtn) {
       event.preventDefault();
       var pending = readPending();
-      var nextTarget = (pending && pending.nextUrl) || (oauthBtn.closest("#intro-gate") ? "/home" : "") || (window.location.pathname + window.location.search);
+      var currentPath = window.location.pathname;
+      var fallbackHere = (currentPath === "/" || currentPath === "/intro" || oauthBtn.closest("#intro-gate"))
+        ? "/home"
+        : (currentPath + window.location.search);
+      var nextTarget = (pending && pending.nextUrl) || fallbackHere;
       var baseUrl = oauthBtn.getAttribute("data-oauth-url") || "/auth/google/login";
       var cleanBase = baseUrl.split("?")[0];
       var dest = cleanBase + (nextTarget ? ("?next=" + encodeURIComponent(nextTarget)) : "");
       window.location.assign(dest);
       return;
     }
-
     var profileBtn = event.target.closest("[data-profile-toggle]");
     var popoverMenu = document.getElementById("profile-popover-menu");
     if (profileBtn && popoverMenu) {
@@ -621,7 +638,12 @@
   }
 
   var savedCity = readStorage("titiket-city");
-  if (savedCity) setCity(savedCity);
+  var serverUserCity = document.body && document.body.dataset ? document.body.dataset.userCity : "";
+  if (serverUserCity) {
+    setCity(serverUserCity);
+  } else if (savedCity) {
+    setCity(savedCity);
+  }
 
   [citySelector, heroCitySelector].forEach(function (sel) {
     if (sel) {

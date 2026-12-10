@@ -385,8 +385,15 @@
     var deeplink = (order && order.deeplink) || input.dataset.deeplink || '';
 
     if (instName) instName.textContent = label;
-    if (instLogo && instLogoWrap) {
+    if (instLogoWrap) {
       if (logo) {
+        if (!instLogo) {
+          instLogo = document.createElement('img');
+          instLogo.id = 'inst-channel-logo';
+          instLogo.width = 64;
+          instLogo.height = 28;
+          instLogoWrap.appendChild(instLogo);
+        }
         instLogo.src = logo;
         instLogo.alt = label;
         instLogoWrap.hidden = false;
@@ -709,22 +716,34 @@
       });
     }
 
+    var isSubmittingPending = false;
+    var isSubmittingFinal = false;
+
     form.addEventListener('submit', async function (event) {
       if (paymentStep === 'instructing') {
+        if (isSubmittingFinal) {
+          event.preventDefault();
+          return;
+        }
         var finalRadio = document.querySelector('input[name="method"]:checked');
         if (finalRadio) finalRadio.disabled = false;
         var validFinal = validateCheckoutForm();
         if (!validFinal) {
           event.preventDefault();
           if (finalRadio) finalRadio.disabled = true;
-        } else if (paySubmitBtn) {
-          paySubmitBtn.classList.add('is-loading');
-          paySubmitBtn.setAttribute('aria-busy', 'true');
+        } else {
+          isSubmittingFinal = true;
+          if (paySubmitBtn) {
+            paySubmitBtn.classList.add('is-loading');
+            paySubmitBtn.setAttribute('aria-busy', 'true');
+            paySubmitBtn.disabled = true;
+          }
         }
         return;
       }
 
       event.preventDefault();
+      if (isSubmittingPending) return;
       var checked = validateCheckoutForm();
       if (!checked) return;
 
@@ -740,31 +759,31 @@
           }
         }
       });
+      isSubmittingPending = true;
       setPayLoading(true);
-      var res;
       try {
-        res = await postJson('/checkout/pending', payload);
+        var res = await postJson('/checkout/pending', payload);
+        if (!res.ok) {
+          if (res.status === 401 && window.TitiketAuth) {
+            window.TitiketAuth.requireAuth({ nextUrl: '/checkout/' });
+            return;
+          }
+          if (formAlertEl && formAlertTextEl) {
+            formAlertTextEl.textContent = (res.data && res.data.error) || 'Gagal memproses transaksi.';
+            formAlertEl.hidden = false;
+          }
+          return;
+        }
+        enterInstructionStep(checked, res.data.order, true);
       } catch (err) {
         if (formAlertEl && formAlertTextEl) {
           formAlertTextEl.textContent = 'Gagal terhubung ke server. Coba lagi.';
           formAlertEl.hidden = false;
         }
-        return;
       } finally {
+        isSubmittingPending = false;
         setPayLoading(false);
       }
-      if (!res.ok) {
-        if (res.status === 401 && window.TitiketAuth) {
-          window.TitiketAuth.requireAuth({ nextUrl: '/checkout/' });
-          return;
-        }
-        if (formAlertEl && formAlertTextEl) {
-          formAlertTextEl.textContent = (res.data && res.data.error) || 'Gagal memproses transaksi.';
-          formAlertEl.hidden = false;
-        }
-        return;
-      }
-      enterInstructionStep(checked, res.data.order, true);
     });
   }
 

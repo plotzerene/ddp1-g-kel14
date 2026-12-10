@@ -15,7 +15,7 @@ from flask import Blueprint, current_app, flash, has_app_context, jsonify, redir
 from engines import cas_sso, google_oauth
 from engines.auth_engine import AuthError, AuthManager, EmailTakenError
 
-from ...db import resolve_db_path
+from ...db import DatabaseError, resolve_db_path
 from ...mailer import send_password_reset_email
 from ...security import CSRF_SESSION_KEY, get_csrf_token
 from ...shared_state import AUTH_SESSION_KEY, ORDER_OWNER_KEY, migrate_guest_state, set_current_user
@@ -62,6 +62,8 @@ def _clear_auth_session() -> None:
         GOOGLE_NEXT_KEY,
         GOOGLE_LOGIN_TS_KEY,
         CSRF_SESSION_KEY,
+        "tiketpov_last_order",
+        "tiketpov_pending_order",
     ):
         session.pop(key, None)
 
@@ -117,6 +119,12 @@ def _set_session_user(
     session["is_ui_student"] = is_ui_student
     session["user"] = user_dict
 
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
+
 
 def _user_payload(user) -> dict:
     return {"id": user.user_id, "email": user.email, "name": user.name, "is_ui_student": user.is_ui_student}
@@ -142,7 +150,7 @@ def register():
         return jsonify({"status": "error", "message": str(exc)}), 409
     except AuthError as exc:
         return jsonify({"status": "error", "message": str(exc)}), 400
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Registrasi gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
@@ -177,7 +185,7 @@ def login():
         user = get_auth_manager().login_user(email=email, password=password)
     except AuthError as exc:
         return jsonify({"status": "error", "message": str(exc) or "Email atau kata sandi salah."}), 401
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Login gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
@@ -287,7 +295,7 @@ def sso_callback():
         return fail(str(exc), 502 if exc.upstream else 401)
     except AuthError as exc:
         return fail(str(exc), 401)
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Login SSO UI gagal: kesalahan database")
         return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
 
@@ -425,7 +433,7 @@ def google_callback():
         return fail(str(exc), 502 if exc.upstream else 401)
     except AuthError as exc:
         return fail(str(exc), 401)
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Login Google gagal: kesalahan database")
         return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
 
@@ -466,7 +474,7 @@ def forgot_password():
         token = am.generate_reset_token(email)
     except AuthError:
         token = None
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Forgot password gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
@@ -494,7 +502,7 @@ def reset_password():
         return jsonify({"status": "success", "message": "Kata sandi berhasil diperbarui."}), 200
     except AuthError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Reset password gagal: kesalahan database")
         return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
@@ -545,7 +553,7 @@ def change_password():
     except AuthError as exc:
         flash(str(exc), "error")
         return redirect(target_url)
-    except sqlite3.Error:
+    except (sqlite3.Error, DatabaseError):
         current_app.logger.exception("Ubah kata sandi gagal: kesalahan database")
         flash("Gagal memperbarui kata sandi di database.", "error")
         return redirect(target_url)

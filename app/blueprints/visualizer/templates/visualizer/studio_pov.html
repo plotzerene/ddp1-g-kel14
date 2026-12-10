@@ -165,6 +165,9 @@
             <div class="viewport__canvas" id="canvas-host">
               <canvas id="pov-canvas" tabindex="0"
                       aria-label="Pandangan 3D. Seret atau gunakan tombol panah untuk melihat sekeliling."></canvas>
+              <div class="yt-screen-layer" id="yt-screen-layer" hidden aria-hidden="true">
+                <div class="yt-screen-quad" id="yt-screen-quad"></div>
+              </div>
 
               <div class="hud hud--tl liquid-glass-dock">
                 <span class="hud__title" id="hud-seat">Memuat…</span>
@@ -193,9 +196,6 @@
                 </button>
                 <label class="visually-hidden" for="range-volume">Volume</label>
                 <input class="range range--volume" type="range" id="range-volume" min="0" max="100" value="70">
-                <button class="viewport-media-bar__btn" type="button" id="btn-maximize-video" aria-label="Maximize layar penuh" onclick="document.getElementById('btn-fullscreen').click()">
-                  <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>
-                </button>
               </div>
 
               <div class="fullscreen-hud" id="fullscreen-hud" hidden>
@@ -309,8 +309,8 @@
                   <dl class="num" id="spec-list"></dl>
                 </details>
 
-                <div class="theater-insight" id="theater-insight" aria-label="{{ 'Seat Insight' if venue.kind.value == 'cinema' else 'Spot Insight' }}">
-                  <p class="theater-insight__title">{{ 'SEAT INSIGHT' if venue.kind.value == 'cinema' else 'SPOT INSIGHT' }}</p>
+                <div class="theater-insight" id="theater-insight" aria-label="Ringkasan Kursi">
+                  <p class="theater-insight__title">RINGKASAN KURSI</p>
                   <div class="theater-insight__gauge">
                     <svg viewBox="0 0 116 116" aria-hidden="true">
                       <circle class="theater-insight__track" cx="58" cy="58" r="50" pathLength="100"/>
@@ -342,7 +342,7 @@
                     <span class="spatial-step-dot" data-spatial-step="2">3</span>
                   </div>
                   <div class="spatial-route-hud__copy">
-                    <span class="spatial-route-hud__eyebrow">RUTE SPASIAL 3D GBK</span>
+                    <span class="spatial-route-hud__eyebrow">PANDUAN JALAN KE KURSIMU</span>
                     <strong class="spatial-route-hud__title" id="spatial-route-title">Titik 1/3 · Plaza Luar SUGBK</strong>
                   </div>
                   <div class="spatial-route-hud__actions">
@@ -353,9 +353,9 @@
 
                 {% if wayfinding %}
                 {# Dock Liquid Glass tur 3 langkah (?mode=wayfinding) — Rail Navigation terpadu. #}
-                <div class="wayfinding-dock liquid-glass-dock" id="wayfinding-dock" role="group" aria-label="Navigasi rute spasial 3D">
+                <div class="wayfinding-dock liquid-glass-dock" id="wayfinding-dock" role="group" aria-label="Panduan jalan ke kursimu">
                   <div class="wayfinding-dock__header">
-                    <p class="wayfinding-dock__label wayfinding-title" id="wayfinding-label" aria-live="polite">Memuat rute 3D menuju kursi Anda…</p>
+                    <p class="wayfinding-dock__label wayfinding-title" id="wayfinding-label" aria-live="polite">Menyiapkan panduan jalan ke kursimu…</p>
                     <p class="wayfinding-desc" id="wayfinding-desc">Menyiapkan panduan rel menuju gerbang dan sektor kursi.</p>
                   </div>
                   <div class="wayfinding-dock__controls">
@@ -424,20 +424,32 @@
         <div class="concert-timelapse-bar liquid-glass" id="concert-timelapse-bar" role="group" aria-label="Timelapse Suasana Konser GBK"{% if venue.kind.value == 'cinema' %} hidden{% endif %}>
           <div class="concert-timelapse__head">
             <span class="concert-timelapse__label">Timelapse Suasana Konser</span>
-            <span class="concert-timelapse__weather" id="timelapse-weather-badge">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-              <span id="timelapse-weather-text">Malam Cerah</span>
-            </span>
+            <div class="concert-timelapse__meta">
+              <button type="button" class="concert-timelapse__auto-btn" id="btn-timelapse-toggle" aria-pressed="true" title="Jeda atau lanjutkan timelapse otomatis">
+                <span id="timelapse-toggle-label">Auto</span>
+              </button>
+              <span class="concert-timelapse__weather" id="timelapse-weather-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/></svg>
+                <span id="timelapse-weather-text">Sore Cerah</span>
+              </span>
+            </div>
           </div>
-          <div class="concert-timelapse__pills">
-            <button type="button" class="concert-timelapse__btn" data-concert-phase="open_gate" aria-pressed="false">15:30 Open Gate</button>
+          <div class="concert-timelapse__pills" id="concert-timelapse-pills">
+            <span class="timelapse-slider-pill" id="timelapse-slider-pill" aria-hidden="true">
+              <span class="timelapse-slider-pill__progress" id="timelapse-progress"></span>
+            </span>
+            <button type="button" class="concert-timelapse__btn" data-concert-phase="open_gate" aria-pressed="true">15:30 Open Gate</button>
             <button type="button" class="concert-timelapse__btn" data-concert-phase="golden_hour" aria-pressed="false">17:45 Golden Hour</button>
+            <button type="button" class="concert-timelapse__btn" data-concert-phase="peak_show" aria-pressed="false">20:00 Showtime</button>
             <button type="button" class="concert-timelapse__btn" data-concert-phase="transition_rain" aria-pressed="false">19:00 Transition Rain</button>
-            <button type="button" class="concert-timelapse__btn" data-concert-phase="peak_show" aria-pressed="true">20:00 Showtime</button>
           </div>
         </div>
 
         <div class="deck__group" id="deck-display-group" {% if venue.kind.value != 'cinema' %}hidden{% endif %}>
+          <button class="btn btn--glass-secondary liquid-glass-pill viz-trailer-btn" type="button" id="btn-watch-trailer" hidden>
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-play"/></svg>
+            <span>Putar Trailer Asli</span>
+          </button>
           <button class="btn btn--glass-secondary viz-4dx-toggle" type="button" id="btn-4dx" aria-pressed="false" hidden>
             <svg class="icon" aria-hidden="true"><use href="#i-wind"/></svg>
             Simulasi Efek 4DX
@@ -473,7 +485,7 @@
 
       {# INSIGHT LENGKAP & SPESIFIKASI TEKNIS #}
       <section class="panel insight" aria-labelledby="insight-title">
-        <h2 id="insight-title">{{ 'Seat Insight' if venue.kind.value == 'cinema' else 'Spot Insight' }}</h2>
+        <h2 id="insight-title">Ringkasan Kursi</h2>
         <div class="insight__body">
           <div class="score-ring" id="score-ring-wrap">
             <svg viewBox="0 0 116 116" aria-hidden="true">
@@ -592,6 +604,21 @@
   <button type="button" class="ai-fab" id="tikbuddy-fab" aria-label="Tanya TikBuddy" title="Tanya TikBuddy" aria-expanded="false" aria-controls="tikbuddy-drawer">
     <img class="ai-fab__logo" src="{{ url_for('static', filename='images/gemini-logo.png') }}" alt="Tanya TikBuddy" width="28" height="28">
   </button>
+</div>
+
+<div class="viz-trailer-modal" id="viz-trailer-modal" hidden>
+  <div class="viz-trailer-modal__scrim" data-viz-trailer-close></div>
+  <section class="viz-trailer-modal__panel liquid-glass-modal" role="dialog" aria-modal="true" aria-labelledby="viz-trailer-title">
+    <header class="viz-trailer-modal__head">
+      <h2 id="viz-trailer-title">Trailer Resmi</h2>
+      <button type="button" class="auth-modal__close auth-modal__close--circle" id="btn-viz-trailer-close" data-viz-trailer-close aria-label="Tutup trailer">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="viz-trailer-modal__stage">
+      <iframe id="viz-trailer-iframe" title="Trailer Resmi Film" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    </div>
+  </section>
 </div>
 
 <div class="map-tooltip glass glass--3" id="map-tooltip" role="tooltip" hidden></div>

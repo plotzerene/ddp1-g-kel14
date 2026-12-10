@@ -32,6 +32,7 @@ from ...shared_state import (
     get_event,
     price_for_film_venue,
 )
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id
 from .engine.geometry_3d import lens_set
 from .engine.obstruction import DEFAULT_BODY_CM, MAX_BODY_CM, MIN_BODY_CM
 from .engine.pov_engine import PovReport, engine_for
@@ -237,6 +238,14 @@ def studio_pov(event_id: str):
     return _render_studio(venue_id, forced_event=event)
 
 
+def _resolve_event_poster(event) -> str:
+    if event is None or not event.poster:
+        return ""
+    if str(event.poster).startswith(("http://", "https://")):
+        return str(event.poster)
+    return asset_url(event.poster) or ""
+
+
 def _render_studio(venue_id: str, forced_event=None):
     venue = get_venue(venue_id)
     is_concert = venue.kind.value == "concert"
@@ -289,7 +298,7 @@ def _render_studio(venue_id: str, forced_event=None):
             time_arg if ("WIB" in time_arg) else (f"{time_arg} WIB" if time_arg else ("19:30 WIB" if is_concert else "19:00 WIB"))
         ),
     }
-    event_poster = asset_url(event.poster) if event is not None and event.poster else ""
+    event_poster = _resolve_event_poster(event)
     fallback_poster = asset_url(POSTER_FALLBACK_REL) or "/static/images/posters/poster_fallback.svg"
     placeholder = "__VENUE__"
     bootstrap = {
@@ -358,9 +367,22 @@ def api_layout(venue_id: str):
             for s in layout["seats"]
         ]
     media = dict(layout["media"])
-    if event is not None:       # layar 3D memutar trailer/rekaman acara yang dipilih
+    if venue.kind.value == "cinema":
+        meta = load_catalog_by_id().get(active_film or "", {})
+        poster_url = _resolve_event_poster(event) or meta.get("poster_url") or media.get("poster")
+        backdrop_url = meta.get("backdrop_url") or poster_url
+        yt_id = meta.get("trailer_youtube_id") or meta.get("embed_id") or ""
+        media.update(
+            video=None,
+            video_label=event.title if event else meta.get("title") or venue.name,
+            poster=poster_url,
+            backdrop=backdrop_url,
+            trailer_youtube_id=yt_id,
+            trailer_embed=f"https://www.youtube-nocookie.com/embed/{yt_id}" if yt_id else "",
+        )
+    elif event is not None:       # layar 3D konser memutar rekaman acara yang dipilih
         media.update(video=asset_url(event.trailer) or media["video"], video_label=event.title,
-                     poster=asset_url(event.poster) or media["poster"])
+                     poster=_resolve_event_poster(event) or media["poster"])
     default_selector = (
         venue.default_selector_for_film(active_film)
         if hasattr(venue, "default_selector_for_film")
@@ -386,11 +408,13 @@ def api_pov():
     payload = _payload()
     venue, report = _evaluate(payload)
     film_id = payload.get("film")
+    event = event_for_venue(venue.venue_id, film_id)
+    active_film = film_id or (event.event_id if event is not None and event.kind == "film" else None)
     schedule = _resolve_schedule(venue, payload.get("schedule"))
-    screening_key = _screening_key_for(venue, film_id, schedule)
+    screening_key = _screening_key_for(venue, active_film, schedule)
     data = report.to_dict()
-    data["seat"]["status"] = _seat_status(venue, report.seat, film_id, screening_key).value
-    data["seat"]["price"] = _seat_price(venue, report.seat, film_id)
+    data["seat"]["status"] = _seat_status(venue, report.seat, active_film, screening_key).value
+    data["seat"]["price"] = _seat_price(venue, report.seat, active_film)
     data["in_cart"] = f"{venue.venue_id}|{report.seat.seat_id}" in Cart().seat_keys()
     return jsonify(data)
 
@@ -400,8 +424,10 @@ def api_recommend():
     data = _payload()
     venue = get_venue(str(data.get("venue_id", "")))
     film_id = data.get("film")
+    event = event_for_venue(venue.venue_id, film_id)
+    active_film = film_id or (event.event_id if event is not None and event.kind == "film" else None)
     schedule = _resolve_schedule(venue, data.get("schedule"))
-    screening_key = _screening_key_for(venue, film_id, schedule)
+    screening_key = _screening_key_for(venue, active_film, schedule)
     sold_ids = _sold_seats().sold_set(screening_key)
     body_cm = data.get("body_height_cm", DEFAULT_BODY_CM)
     front_cm = data.get("front_height_cm", DEFAULT_BODY_CM)
@@ -411,11 +437,11 @@ def api_recommend():
         str(data.get("preset", "ideal_thx")),
         available_fn=lambda seat: (
             seat.seat_id not in sold_ids
-            and _seat_status(venue, seat, film_id) is SeatStatus.AVAILABLE
+            and _seat_status(venue, seat, active_film) is SeatStatus.AVAILABLE
         ),
     )
-    if venue.kind.value == "cinema" and film_id:
-        adjusted_price = price_for_film_venue(film_id, venue.venue_id)
+    if venue.kind.value == "cinema" and active_film:
+        adjusted_price = price_for_film_venue(active_film, venue.venue_id)
         for rec in result.get("recommendations", []):
             rec["price"] = adjusted_price
     return jsonify(result)
@@ -441,11 +467,13 @@ def api_cart_add():
     data = _payload()
     venue, report = _evaluate(data)
     film_id = data.get("film")
+    event = event_for_venue(venue.venue_id, film_id)
+    active_film = film_id or (event.event_id if event is not None and event.kind == "film" else None)
     raw_schedule = data.get("schedule") if isinstance(data.get("schedule"), dict) else {}
     schedule = _resolve_schedule(venue, raw_schedule)
-    screening_key = _screening_key_for(venue, film_id, schedule)
+    screening_key = _screening_key_for(venue, active_film, schedule)
     is_standing = getattr(report.seat, "seat_type", "") == "festival"      # area berdiri: tidak memakai kata "kursi"
-    if _seat_status(venue, report.seat, film_id, screening_key) is not SeatStatus.AVAILABLE:
+    if _seat_status(venue, report.seat, active_film, screening_key) is not SeatStatus.AVAILABLE:
         sold = "Tiket ini sudah habis." if is_standing else "Kursi ini sudah terjual."
         return jsonify(
             error=sold,
@@ -467,7 +495,6 @@ def api_cart_add():
             conflict_standing=is_standing,
             **_cart_state(),
         ), 409
-    event = event_for_venue(venue.venue_id, film_id)
     summary = report.summary()
     is_concert_venue = venue.kind.value == "concert"
     studio_labels = {
@@ -480,7 +507,7 @@ def api_cart_add():
     show_time = schedule["time"]
     cinema_name = schedule["cinema"]
     studio_label = "Pintu Timur" if is_concert_venue else studio_labels.get(venue.venue_id, venue.short_label)
-    seat_price = _seat_price(venue, report.seat, film_id)
+    seat_price = _seat_price(venue, report.seat, active_film)
     item = CartItem(
         event_id=event.event_id if event else "",
         venue_id=venue.venue_id,

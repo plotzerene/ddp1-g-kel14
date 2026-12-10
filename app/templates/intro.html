@@ -6,9 +6,9 @@
 {% block footer %}{% endblock %}
 
 {% block content %}
-{% set silhouette_url = asset_url("person_silhouette_clean.png") or url_for('static', filename='reference_assets/person_silhouette_clean.png') %}
-{% set cinema_bg_url = asset_url("images/bioskopbg.jpg") or url_for('static', filename='reference_assets/images/bioskopbg.jpg') %}
-{% set makara_url = asset_url("makara_ui.png") %}
+{% set silhouette_url = url_for('static', filename='images/person_silhouette_clean.png') %}
+{% set cinema_bg_url = url_for('static', filename='images/bioskopbg.jpg') %}
+{% set makara_url = url_for('static', filename='images/makara_ui.png') %}
 <section class="intro" aria-labelledby="intro-title">
   <div class="intro__brand-bar">
     <a href="{{ url_for('landing.index') }}" class="brand-logo" data-home-transition aria-label="titiket.com Beranda">
@@ -88,7 +88,6 @@
           </svg>
           <span>Masuk dengan Google</span>
         </button>
-
         <button type="button" class="intro__option intro__option-secondary" data-auth-open="login">
           <svg class="icon icon--sm" aria-hidden="true"><use href="#i-mail"/></svg>
           <span>Masuk dengan Email</span>

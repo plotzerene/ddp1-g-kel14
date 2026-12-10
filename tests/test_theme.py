@@ -136,6 +136,21 @@ class ThemeToggleTests(unittest.TestCase):
         self.assertIn('html[data-theme="light"] .auth-feedback', auth)
         self.assertIn('html[data-theme="dark"] .profile-popover__item--danger', auth)
 
+    def test_instant_theme_snap_preserves_moon_animation(self):
+        script = (ROOT / "app/static/js/theme.js").read_text(encoding="utf-8")
+        css = (ROOT / "app/static/css/liquid_glass.css").read_text(encoding="utf-8")
+
+        self.assertIn("theme-instant-switch", script)
+        self.assertIn("offsetHeight", script)
+        self.assertIn("requestAnimationFrame", script)
+        self.assertNotIn("is-theme-switching", script)
+
+        self.assertIn("html.theme-instant-switch *", css)
+        self.assertIn("transition: none !important;", css)
+        self.assertIn("html.theme-instant-switch .theme-toggle__moon", css)
+        self.assertIn("transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) !important;", css)
+        self.assertNotIn("is-theme-switching", css)
+
 
 if __name__ == "__main__":
     unittest.main()

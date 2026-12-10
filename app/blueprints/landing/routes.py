@@ -13,7 +13,10 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, render_template, request, url_for
 
-from ...shared_state import EVENTS, OFFICIAL_MERCH_CATALOG, Cart, MerchCart, price_for_film_venue
+from ...shared_state import EVENTS, OFFICIAL_MERCH_CATALOG, Cart, MerchCart, get_event, price_for_film_venue
+from engines.catalog_engine import catalog_by_id as load_catalog_by_id, display_rating, movies_by_status, resolve_poster_url
+from engines.recommender_engine import recommend_movies, score_movies
+from app.blueprints.onboarding.routes import reset_user_onboarding, resolve_user_onboarding
 
 landing_bp = Blueprint("landing", __name__, template_folder="templates")
 CATALOG_PATH = Path(__file__).resolve().parents[3] / "movies_catalog.json"
@@ -35,10 +38,8 @@ FOOD_HIGHLIGHTS = (
 )
 
 
-@lru_cache(maxsize=1)
 def _catalog_by_id() -> dict[str, dict]:
-    data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    return {movie["id"]: movie for movie in data.get("movies", [])}
+    return load_catalog_by_id()
 
 
 def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False) -> dict:
@@ -64,15 +65,16 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
             "is_nearby": False,
         }
     meta = catalog.get(event.event_id, {})
-    raw_age = str(meta.get("age_rating", "13+"))
-    badge = "SU" if raw_age == "SU" else (raw_age if raw_age.startswith("R") else f"R{raw_age}")
-    genres = "/".join(meta.get("genres", [])[:2])
-    duration = meta.get("duration", "1h 50m")
+    raw_age = str(meta.get("age_rating", "R13+"))
+    badge = "SU" if raw_age == "SU" else (raw_age if raw_age.startswith(("R", "D")) else f"R{raw_age}")
+    genres_list = list(meta.get("genres", []))
+    genres = "/".join(genres_list[:2])
+    duration = meta.get("duration", "115 Menit")
     min_price = min(
         (price_for_film_venue(event.event_id, v) for v in event.venues),
         default=50_000,
     )
-    embed_id = meta.get("embed_id")
+    embed_id = meta.get("trailer_youtube_id") or meta.get("embed_id")
     trailer_embed = f"https://www.youtube-nocookie.com/embed/{embed_id}" if embed_id else ""
     is_coming_soon = meta.get("status") == "coming_soon"
     formats = " ".join(event.venues)
@@ -87,7 +89,13 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
         "meta_line": f"2D \u2022 {duration} \u2022 {genres}" if genres else f"2D \u2022 {duration}",
         "detail_endpoint": "events.movie",
         "detail_slug": event.event_id,
-        "rating": meta.get("rating", 8.0),
+        "rating": display_rating(meta),
+        "popularity": float(meta.get("popularity") or 0.0),
+        "release_date": str(meta.get("release_date") or ""),
+        "year": meta.get("year") or "",
+        "genres_list": genres_list,
+        "genres_str": " ".join(g.lower() for g in genres_list),
+        "poster_src": resolve_poster_url(meta) if meta else "",
         "min_price": min_price,
         "status_badge": meta.get("status_badge", "Sedang Tayang"),
         "trailer_embed": trailer_embed,
@@ -95,83 +103,145 @@ def _card_from_event(event, catalog: dict[str, dict], *, is_extra: bool = False)
         "formats": formats,
         "days": days,
         "is_nearby": not is_coming_soon,
+        "match_score": 0,
+        "default_order": 0,
     }
 
 
 QUICK_FILTER_CHIPS: tuple[tuple[str, str], ...] = (
     ("all", "Semua"),
-    ("nearby", "Bioskop Terdekat"),
-    ("imax", "IMAX Laser"),
-    ("concert", "Konser Musik"),
-    ("today", "Hari Ini"),
-    ("tomorrow", "Besok"),
+    ("film", "Film Bioskop"),
+    ("imax", "IMAX"),
+    ("concert", "Konser"),
 )
 
 
-@landing_bp.get("/")
 @landing_bp.get("/home")
 def index():
     catalog = _catalog_by_id()
-    all_cards = {ev.event_id: _card_from_event(ev, catalog) for ev in EVENTS.values()}
+    if request.args.get("demo_reset") == "1":
+        reset_user_onboarding()
+    onboarding_state, user_prefs = resolve_user_onboarding()
+    has_ml_recs = onboarding_state == "completed" and bool(user_prefs)
 
-    # Carousel promo 9 slide (3 kartu unggulan awal: Coldplay, The Hunger Games, Midnight Screening The Nun).
-    featured_order = [
-        ("coldplay-gbk", "KONSER MUSIK"),
-        ("the-hunger-games", "SEDANG TAYANG"),
-        ("the-nun", "MIDNIGHT SCREENING"),
-        ("sore", "SPECIAL CLASSIC SCREENING"),
-        ("spiderman-no-way-home", "IMAX & 4DX READY"),
-        ("how-to-lose-a-guy-in-10-days", "SPECIAL CLASSIC"),
-        ("chiikawa-movie", "LAGI TAYANG \u2022 ANIME"),
-        ("zootopia-2", "PRESALE \u2022 IMAX 3D"),
-        ("jatuh-cinta-seperti-di-film-film", "PILIHAN PENONTON"),
-    ]
-    featured_slides = [
-        {**all_cards[eid], "carousel_tag": tag}
-        for eid, tag in featured_order
-        if eid in all_cards
-    ]
-
-    # Grid 5 kolom "Lagi tayang" (2 baris utama + kartu lanjutan lewat "Lihat semua").
-    now_playing_primary = (
-        "how-to-lose-a-guy-in-10-days",
-        "the-nun",
-        "the-hunger-games",
-        "spiderman-no-way-home",
-        "chiikawa-movie",
-        "sore",
-        "jatuh-cinta-seperti-di-film-film",
-        "boboiboy-the-movie",
-        "ejen-ali-the-movie-2",
-        "coldplay-gbk",
+    # 1. Pool Lagi Tayang (100% dari API status=now_playing) + Konser Coldplay GBK (event terpisah)
+    api_now_playing = sorted(
+        movies_by_status("now_playing"),
+        key=lambda m: (float(m.get("popularity") or 0.0), str(m.get("release_date") or "")),
+        reverse=True,
     )
-    now_playing_cards = [
-        _card_from_event(EVENTS[eid], catalog, is_extra=False)
-        for eid in now_playing_primary
-        if eid in EVENTS
-    ] + [
-        _card_from_event(ev, catalog, is_extra=True)
-        for eid, ev in EVENTS.items()
-        if eid not in now_playing_primary and eid != "zootopia-2"
-    ] + (
-        [_card_from_event(EVENTS["zootopia-2"], catalog, is_extra=True)]
-        if "zootopia-2" in EVENTS
+    now_playing_cards: list[dict] = []
+    now_playing_ids: set[str] = set()
+
+    for idx, movie in enumerate(api_now_playing):
+        mid = movie.get("id")
+        if not mid or mid in now_playing_ids:
+            continue
+        ev = get_event(mid)
+        if ev is None:
+            continue
+        card = _card_from_event(ev, catalog, is_extra=False)
+        card["default_order"] = idx
+        now_playing_cards.append(card)
+        now_playing_ids.add(mid)
+
+    # Auto-sorting Lagi Tayang saat onboarding completed (hormati batas usia & simpan default_order)
+    if has_ml_recs and user_prefs:
+        scores = score_movies(
+            list(now_playing_ids),
+            liked_movie_ids=user_prefs.get("liked_movie_ids"),
+            favorite_genres=user_prefs.get("favorite_genres"),
+            age=user_prefs.get("age"),
+        )
+        filtered_cards: list[dict] = []
+        for card in now_playing_cards:
+            sc = scores.get(card["event"].event_id)
+            if sc and not sc["age_allowed"]:
+                continue
+            card["match_score"] = sc["match_score"] if sc else 0
+            filtered_cards.append(card)
+        if filtered_cards:
+            filtered_cards.sort(
+                key=lambda c: (c["match_score"], c.get("popularity", 0.0)),
+                reverse=True,
+            )
+            now_playing_cards = filtered_cards
+
+    # Tambahkan Konser Coldplay GBK sebagai event terpisah di urutan yang wajar
+    concert_ev = EVENTS.get("coldplay-gbk")
+    if concert_ev is not None:
+        concert_card = _card_from_event(concert_ev, catalog, is_extra=False)
+        concert_card["default_order"] = len(now_playing_cards)
+        concert_card["match_score"] = 50
+        insert_pos = min(9, len(now_playing_cards))
+        now_playing_cards.insert(insert_pos, concert_card)
+
+    # Tandai 10 kartu pertama sebagai visible awal, sisanya muncul via "Lihat semua" / filter / cari
+    for i, card in enumerate(now_playing_cards):
+        card["is_extra"] = i >= 10
+
+    # Kumpulkan daftar genre unik untuk dropdown "Genre"
+    genre_counts: dict[str, int] = {}
+    for card in now_playing_cards:
+        for g in card.get("genres_list") or []:
+            genre_counts[g] = genre_counts.get(g, 0) + 1
+    all_genres_list = [g for g, _ in sorted(genre_counts.items(), key=lambda x: (-x[1], x[0]))]
+
+    # 2. Carousel Promo Utama (Coldplay GBK + 8 film teratas Lagi Tayang API)
+    featured_slides: list[dict] = []
+    if concert_ev is not None:
+        featured_slides.append({**_card_from_event(concert_ev, catalog), "carousel_tag": "KONSER MUSIK"})
+    promo_tags = (
+        "SEDANG TAYANG",
+        "POPULER DI XXI",
+        "IMAX READY",
+        "PILIHAN PENONTON",
+        "SEDANG TAYANG",
+        "REKOMENDASI",
+        "SEDANG TAYANG",
+        "BARU RILIS",
+    )
+    for idx, card in enumerate([c for c in now_playing_cards if not c["is_concert"]][:8]):
+        featured_slides.append({**card, "carousel_tag": promo_tags[idx % len(promo_tags)]})
+
+    # 3. Rekomendasi Untukmu (hanya saat completed)
+    recommended_movies = (
+        recommend_movies(
+            liked_movie_ids=user_prefs.get("liked_movie_ids"),
+            favorite_genres=user_prefs.get("favorite_genres"),
+            age=user_prefs.get("age"),
+            limit=8,
+        )
+        if has_ml_recs and user_prefs
         else []
     )
+    for rec in recommended_movies:
+        meta = catalog.get(rec["id"], {})
+        yt_id = meta.get("trailer_youtube_id") or meta.get("embed_id")
+        rec["trailer_embed"] = f"https://www.youtube-nocookie.com/embed/{yt_id}" if yt_id else ""
+        rec["viz_url"] = url_for("visualizer.index", type="cinema", film=rec["id"])
+        rec["is_coming_soon"] = meta.get("status") == "coming_soon"
+        rec["display_rating"] = display_rating(meta) if meta else display_rating(rec)
 
-    # Grid 5 kolom "Coming Soon" + tombol "Ingatkan Saya".
-    coming_soon_order = (
-        "zootopia-2",
-        "la-la-land",
-        "avengers-endgame",
-        "sore",
-        "coldplay-gbk",
+    # 4. Coming Soon (100% dari API status=coming_soon, deduplikasi ketat terhadap now_playing)
+    api_coming_soon = sorted(
+        movies_by_status("coming_soon"),
+        key=lambda m: (str(m.get("release_date") or ""), float(m.get("popularity") or 0.0)),
+        reverse=False,
     )
-    coming_soon_cards = [
-        _card_from_event(EVENTS[eid], catalog, is_extra=False)
-        for eid in coming_soon_order
-        if eid in EVENTS
-    ]
+    coming_soon_cards: list[dict] = []
+    seen_soon: set[str] = set()
+    for movie in api_coming_soon:
+        mid = movie.get("id")
+        if not mid or mid in now_playing_ids or mid in seen_soon:
+            continue
+        ev = get_event(mid)
+        if ev is None:
+            continue
+        coming_soon_cards.append(_card_from_event(ev, catalog, is_extra=False))
+        seen_soon.add(mid)
+        if len(coming_soon_cards) >= 10:
+            break
 
     return render_template(
         "landing/index.html",
@@ -180,10 +250,14 @@ def index():
         now_playing_cards=now_playing_cards,
         coming_soon_cards=coming_soon_cards,
         quick_filter_chips=QUICK_FILTER_CHIPS,
-        concert_event=EVENTS.get("coldplay-gbk"),
+        all_genres_list=all_genres_list,
+        concert_event=concert_ev,
         studios=STUDIOS,
         food_items=FOOD_HIGHLIGHTS,
         merch_catalog=OFFICIAL_MERCH_CATALOG,
+        recommended_movies=recommended_movies,
+        has_ml_recs=has_ml_recs,
+        onboarding_state=onboarding_state,
     )
 
 

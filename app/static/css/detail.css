@@ -487,16 +487,20 @@ html[data-theme="light"] .produksi-section__heading {
 .produksi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   gap: 14px;
 }
 
 .spec-card {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
   padding: 14px 16px;
   min-height: 96px; /* kanvas 03A: kartu produksi 284x96 */
-  align-content: center;
-  border-radius: 12px;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 16px;
   background: #161F30;
   border: 1px solid #334155;
 }
@@ -2338,4 +2342,40 @@ html body .detail-movie .status-tayang-pill {
   display: grid;
   gap: 24px;
   min-width: 0;
+}
+
+/* Mobile <= 767px: anti-overflow dropdown Bioskop/Format, input >=16px (Safari), tap target >=40px */
+@media (max-width: 767px) {
+  .schedule-filter-row,
+  .schedule-dropdowns {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-dropdown {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 42px;
+    padding: 6px 12px;
+    box-sizing: border-box;
+  }
+
+  .filter-dropdown:has(select) {
+    width: 100%;
+  }
+
+  .filter-dropdown select {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .schedule-dates .date-chip {
+    min-height: 40px;
+  }
 }

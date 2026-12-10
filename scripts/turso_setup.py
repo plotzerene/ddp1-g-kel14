@@ -38,6 +38,7 @@ MIGRATABLE_TABLES: tuple[str, ...] = (
     "password_reset_tokens",
     "otp_codes",
     "user_addresses",
+    "user_preferences",
     "orders",
     "sold_seats",
     "seat_locks",

@@ -18,16 +18,13 @@ const $ = (id) => document.getElementById(id);
 const fixed = (value, digits = 1) => Number(value).toFixed(digits);
 const venueUrl = (template, venueId) => template.replace('__VENUE__', encodeURIComponent(venueId));
 // Film pilihan dari landing: trailernya yang diputar di layar 3D dan judulnya yang masuk keranjang.
+const layoutParams = new URLSearchParams();
+if (boot.film) layoutParams.set('film', boot.film);
+if (boot.schedule && boot.schedule.cinema) layoutParams.set('cinema', boot.schedule.cinema);
+if (boot.schedule && boot.schedule.date) layoutParams.set('date', boot.schedule.date);
+if (boot.schedule && boot.schedule.time) layoutParams.set('time', boot.schedule.time);
+const layoutQuery = layoutParams.toString() ? `?${layoutParams.toString()}` : '';
 const filmQuery = boot.film ? `?film=${encodeURIComponent(boot.film)}` : '';
-const layoutQuery = (() => {
-  const qs = new URLSearchParams();
-  if (boot.film) qs.set('film', boot.film);
-  if (boot.schedule && boot.schedule.cinema) qs.set('cinema', boot.schedule.cinema);
-  if (boot.schedule && boot.schedule.date) qs.set('date', boot.schedule.date);
-  if (boot.schedule && boot.schedule.time) qs.set('time', boot.schedule.time);
-  const str = qs.toString();
-  return str ? `?${str}` : '';
-})();
 
 const state = {
   venueId: boot.venueId,
@@ -63,6 +60,14 @@ function syncEventCard(layout) {
   const dtEl = $('event-card-datetime');
   const posterEl = $('event-card-poster');
   const badgeEl = $('pov-card-badge');
+  const trailerBtn = $('btn-watch-trailer');
+
+  if (trailerBtn) {
+    const embedUrl = (layout.media && layout.media.trailer_embed) || '';
+    trailerBtn.hidden = !(layout.kind === 'cinema' && embedUrl);
+    trailerBtn.dataset.trailerEmbed = embedUrl;
+    trailerBtn.dataset.trailerTitle = layout.event ? layout.event.title : layout.name;
+  }
 
   if (kindEl) kindEl.textContent = isConcert ? 'Konser Live' : 'Sedang Tayang';
   if (titleEl) titleEl.textContent = layout.event ? layout.event.title : layout.name;
@@ -343,7 +348,7 @@ function syncTerminology(pov) {
   }
   const fsExitLbl = $('fs-exit-label');
   if (fsExitLbl) fsExitLbl.textContent = standing ? 'Kembali ke Peta Area (Esc)' : 'Kembali ke Peta Kursi (Esc)';
-  $('insight-title').textContent = standing ? 'Spot Insight' : 'Seat Insight';
+  $('insight-title').textContent = 'Ringkasan Kursi';
 }
 
 function syncVenueTabs(blockId = null) {
@@ -1948,35 +1953,166 @@ function initClusterSelector() {
 /* Timelapse Suasana Konser GBK                                               */
 /* •••••••••••• */
 const CONCERT_PHASE_WEATHER = {
-  open_gate: 'Cerah',
-  golden_hour: 'Gerimis Senja',
+  open_gate: 'Sore Cerah',
+  golden_hour: 'Senja Hangat',
   transition_rain: 'Hujan Deras',
-  peak_show: 'Malam Cerah',
+  peak_show: 'Suasana Konser',
+};
+
+const CONCERT_PHASE_ICON = {
+  open_gate: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  golden_hour: '<path d="M12 10V2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/>',
+  transition_rain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+  peak_show: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
 };
 
 function syncTimelapseWeatherBadge(phase) {
   const bar = $('concert-timelapse-bar');
   const textEl = $('timelapse-weather-text');
+  const iconEl = bar ? bar.querySelector('#timelapse-weather-badge svg') : null;
   if (bar) bar.dataset.phase = phase;
-  if (textEl) textEl.textContent = CONCERT_PHASE_WEATHER[phase] || 'Malam Cerah';
+  if (textEl) textEl.textContent = CONCERT_PHASE_WEATHER[phase] || 'Suasana Konser';
+  if (iconEl) iconEl.innerHTML = CONCERT_PHASE_ICON[phase] || CONCERT_PHASE_ICON.peak_show;
+}
+
+const TIMELAPSE_CLOCKWISE = ['open_gate', 'golden_hour', 'transition_rain', 'peak_show'];
+const TIMELAPSE_COORDS = {
+  open_gate: { col: 0, row: 0 },
+  golden_hour: { col: 1, row: 0 },
+  transition_rain: { col: 1, row: 1 },
+  peak_show: { col: 0, row: 1 },
+};
+let timelapseIntervalId = null;
+let timelapseAutoPlaying = true;
+let timelapseCurrentPhase = 'open_gate';
+
+function stopConcertTimelapseAuto() {
+  if (timelapseIntervalId) {
+    window.clearInterval(timelapseIntervalId);
+    timelapseIntervalId = null;
+  }
+}
+
+function positionTimelapseSlider(phase) {
+  const pill = $('timelapse-slider-pill');
+  if (!pill) return;
+  const pos = TIMELAPSE_COORDS[phase] || TIMELAPSE_COORDS.open_gate;
+  const tx = pos.col === 1 ? 'calc(100% + 4px)' : '0px';
+  const ty = pos.row === 1 ? 'calc(100% + 4px)' : '0px';
+  pill.style.transform = `translate3d(${tx}, ${ty}, 0)`;
+}
+
+function restartTimelapseProgress(active) {
+  const prog = $('timelapse-progress');
+  if (!prog) return;
+  prog.classList.remove('is-running');
+  if (!active) return;
+  void prog.offsetWidth;
+  prog.classList.add('is-running');
+}
+
+function applyConcertPhaseUI(phase) {
+  const bar = $('concert-timelapse-bar');
+  if (!bar) return;
+  timelapseCurrentPhase = phase;
+  const buttons = bar.querySelectorAll('[data-concert-phase]');
+  buttons.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.concertPhase === phase));
+  });
+  positionTimelapseSlider(phase);
+  syncTimelapseWeatherBadge(phase);
+  if (scene && typeof scene.setConcertPhase === 'function') {
+    scene.setConcertPhase(phase);
+  }
+}
+
+function initVizTrailerModal() {
+  const btn = $('btn-watch-trailer');
+  const modal = $('viz-trailer-modal');
+  const iframe = $('viz-trailer-iframe');
+  const titleEl = $('viz-trailer-title');
+  if (!btn || !modal || !iframe) return;
+
+  const closeModal = () => {
+    modal.hidden = true;
+    iframe.src = '';
+  };
+
+  btn.addEventListener('click', () => {
+    const embed = btn.dataset.trailerEmbed || '';
+    if (!embed) return;
+    if (titleEl) titleEl.textContent = `Trailer: ${btn.dataset.trailerTitle || 'Film'}`;
+    const sep = embed.includes('?') ? '&' : '?';
+    iframe.src = `${embed}${sep}autoplay=1&rel=0`;
+    modal.hidden = false;
+  });
+
+  modal.querySelectorAll('[data-viz-trailer-close]').forEach((el) => {
+    el.addEventListener('click', closeModal);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.hidden) closeModal();
+  });
 }
 
 function initConcertTimelapse() {
+  initVizTrailerModal();
   const bar = $('concert-timelapse-bar');
   if (!bar) return;
   const buttons = bar.querySelectorAll('[data-concert-phase]');
-  const active = bar.querySelector('[data-concert-phase][aria-pressed="true"]');
-  syncTimelapseWeatherBadge((active && active.dataset.concertPhase) || 'peak_show');
+  const toggleBtn = $('btn-timelapse-toggle');
+  const toggleLbl = $('timelapse-toggle-label');
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const syncToggleUI = () => {
+    if (toggleBtn) toggleBtn.setAttribute('aria-pressed', String(timelapseAutoPlaying));
+    if (toggleLbl) toggleLbl.textContent = timelapseAutoPlaying ? 'Auto' : 'Jeda';
+    restartTimelapseProgress(timelapseAutoPlaying && !reducedMotion && !bar.hidden && !isWayfindingModeActive());
+  };
+
+  const startAuto = () => {
+    stopConcertTimelapseAuto();
+    if (reducedMotion || bar.hidden || isWayfindingModeActive() || !timelapseAutoPlaying) {
+      restartTimelapseProgress(false);
+      return;
+    }
+    restartTimelapseProgress(true);
+    timelapseIntervalId = window.setInterval(() => {
+      if (document.hidden || bar.hidden || isWayfindingModeActive()) return;
+      const idx = TIMELAPSE_CLOCKWISE.indexOf(timelapseCurrentPhase);
+      const nextPhase = TIMELAPSE_CLOCKWISE[(idx + 1) % TIMELAPSE_CLOCKWISE.length];
+      applyConcertPhaseUI(nextPhase);
+      restartTimelapseProgress(true);
+    }, 4500);
+  };
+
+  timelapseAutoPlaying = !reducedMotion;
+  applyConcertPhaseUI('open_gate');
+  syncToggleUI();
+  startAuto();
+
   buttons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const phase = btn.dataset.concertPhase || 'peak_show';
-      buttons.forEach((other) => other.setAttribute('aria-pressed', String(other === btn)));
-      syncTimelapseWeatherBadge(phase);
-      if (scene && typeof scene.setConcertPhase === 'function') {
-        scene.setConcertPhase(phase);
-      }
+      const phase = btn.dataset.concertPhase || 'open_gate';
+      timelapseAutoPlaying = false;
+      stopConcertTimelapseAuto();
+      applyConcertPhaseUI(phase);
+      syncToggleUI();
     });
   });
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      timelapseAutoPlaying = !timelapseAutoPlaying;
+      syncToggleUI();
+      if (timelapseAutoPlaying) startAuto();
+      else stopConcertTimelapseAuto();
+    });
+  }
+
+  window.addEventListener('pagehide', stopConcertTimelapseAuto);
+  window.addEventListener('beforeunload', stopConcertTimelapseAuto);
 }
 
 /* •••••••••••• */
@@ -2264,7 +2400,7 @@ async function startWayfinding() {
   clearReservationTimers();
   document.body.classList.add('is-wayfinding-mode');
   setTheaterFullscreen(true);
-  setVeil(true, 'Memuat rute spasial 3D…');
+  setVeil(true, 'Menyiapkan panduan jalan ke kursimu…');
   const rawSeat = new URLSearchParams(window.location.search).get('seat')
     || (state.pov && state.pov.seat && state.pov.seat.seat_id)
     || 'cat3:R14:S163';

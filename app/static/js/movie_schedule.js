@@ -117,6 +117,26 @@
     });
   });
 
+  function syncCityFromGlobal(cityVal) {
+    if (!citySelect || !cityVal) return;
+    var upper = String(cityVal).toUpperCase();
+    var hasOpt = Array.prototype.some.call(citySelect.options, function (opt) { return opt.value === upper; });
+    if (hasOpt) {
+      citySelect.value = upper;
+      applyFilters();
+    }
+  }
+
+  var initialCity = (document.body && document.body.dataset && document.body.dataset.userCity) || '';
+  if (!initialCity) {
+    try { initialCity = localStorage.getItem('titiket-city') || ''; } catch (e) {}
+  }
+  if (initialCity) syncCityFromGlobal(initialCity);
+
+  window.addEventListener('titiket:citychange', function (e) {
+    if (e && e.detail && e.detail.city) syncCityFromGlobal(e.detail.city);
+  });
+
   if (main && main.dataset.initialTab) {
     activateTab(main.dataset.initialTab);
   }

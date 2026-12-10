@@ -539,6 +539,50 @@ class TursoHranaEndToEndTests(unittest.TestCase):
         logged = turso_am.login_user("mig@gmail.com", "password123")
         self.assertEqual(logged.name, "Migrated User")
 
+    def test_onboarding_preferences_and_city_persist_over_turso_http(self):
+        from engines.catalog_engine import movies_by_status
+
+        turso_cfg = {
+            "TESTING": True,
+            "TURSO_DATABASE_URL": self.server.base_url,
+            "TURSO_AUTH_TOKEN": "turso-secret-tok",
+            "RATELIMIT_ENABLED": False,
+        }
+        app = create_app(turso_cfg)
+        client = app.test_client()
+
+        reg = client.post(
+            "/auth/register",
+            json={"email": "onboard.turso@gmail.com", "password": "password123", "full_name": "Turso Cinephile"},
+        )
+        self.assertEqual(reg.status_code, 200)
+
+        liked = [m["id"] for m in movies_by_status("now_playing")[:3]]
+        saved = client.post(
+            "/api/onboarding/preferences",
+            json={
+                "age": 21,
+                "city": "YOGYAKARTA",
+                "favorite_genres": ["Drama", "Sci-Fi"],
+                "liked_movie_ids": liked,
+            },
+        )
+        self.assertEqual(saved.status_code, 200, saved.get_data(as_text=True))
+
+        # Verify city update & persistence across a fresh app instance pointing at the same Turso server
+        city_res = client.post("/api/city", json={"city": "SURABAYA"})
+        self.assertEqual(city_res.status_code, 200)
+
+        app2 = create_app(turso_cfg)
+        c2 = app2.test_client()
+        self.assertEqual(
+            c2.post("/auth/login", json={"email": "onboard.turso@gmail.com", "password": "password123"}).status_code,
+            200,
+        )
+        st = c2.get("/api/onboarding/status").get_json()
+        self.assertEqual(st["state"], "completed")
+        self.assertEqual(st["city"], "SURABAYA")
+
     def test_libsql_replica_adapter_wraps_rows_transactions_and_errors(self):
         import libsql
 

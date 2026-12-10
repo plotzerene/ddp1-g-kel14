@@ -127,14 +127,17 @@ def test_catalog_and_events_seed_include_all_six_movies():
 
 
 def test_landing_detail_and_studio_pov_routes_for_new_movies(client):
+    from engines.catalog_engine import movies_by_status
     landing_html = client.get("/home").get_data(as_text=True)
     assert "poster_fallback.svg" in landing_html
 
-    for slug, spec in NEW_MOVIES.items():
-        assert spec["title"] in landing_html
-        assert spec["poster"] in landing_html
-        assert f"https://www.youtube-nocookie.com/embed/{spec['embed_id']}" in landing_html
+    api_now = movies_by_status("now_playing")
+    assert len(api_now) >= 5
+    for m in api_now[:5]:
+        assert m["id"] in landing_html
+        assert m["poster_url"] in landing_html
 
+    for slug, spec in NEW_MOVIES.items():
         detail = client.get(f"/movie/{slug}")
         assert detail.status_code == 200
         detail_html = detail.get_data(as_text=True)

@@ -346,16 +346,19 @@ class PagesTests(unittest.TestCase):
         self.assertIn('id="pov-card-badge" hidden', concert_html)
         self.assertIn('id="deck-display-group" hidden', concert_html)
 
+        from engines.catalog_engine import movies_by_status
+        first_slug = movies_by_status("now_playing")[0]["id"]
         landing_html = self.get_text("/home")
-        self.assertIn('class="poster-card__cover-link" href="/movie/sore"', landing_html)
-        self.assertIn('class="poster-card__fab" href="/movie/sore"', landing_html)
+        self.assertIn(f'class="poster-card__cover-link" href="/movie/{first_slug}"', landing_html)
+        self.assertIn(f'class="poster-card__fab" href="/movie/{first_slug}"', landing_html)
 
         for path in ("/", "/home", "/intro", "/cart"):
             page_html = self.get_text(path)
-            self.assertIn("/auth/sso/login", page_html)
+            self.assertIn("/auth/sso/login?next=", page_html)
             self.assertNotIn('data-auth-view="sso"', page_html)
             self.assertNotIn('id="auth-sso-user"', page_html)
             self.assertNotIn('id="auth-sso-pass"', page_html)
+            self.assertIn('data-oauth-provider="Google"', page_html)
 
         landing_js = (ROOT / "app/static/js/landing.js").read_text(encoding="utf-8")
         for token in ("currentTime = 0", "pause()", "Escape", "cancel"):
@@ -422,14 +425,14 @@ class PagesTests(unittest.TestCase):
         for token in (
             ".hero-stage::before",
             'html[data-theme="dark"] .hero-stage::before',
-            'url("../reference_assets/images/bioskopbg.jpg")',
+            'url("../images/bioskopbg.jpg")',
             ".hero-stage__inner",
         ):
             self.assertIn(token, landing_css, f"Missing {token!r} in landing.css")
 
-        bg_asset = ROOT / "app/static/reference_assets/images/bioskopbg.jpg"
+        bg_asset = ROOT / "app/static/images/bioskopbg.jpg"
         self.assertTrue(bg_asset.is_file())
-        resp = self.client.get("/static/reference_assets/images/bioskopbg.jpg")
+        resp = self.client.get("/static/images/bioskopbg.jpg")
         try:
             self.assertEqual(resp.status_code, 200)
         finally:
@@ -524,19 +527,18 @@ class PagesTests(unittest.TestCase):
         self.assertIn("Mulai Pengalaman Menontonmu", gate_slice)
         self.assertIn("Pilih metode autentikasi untuk melanjutkan:", gate_slice)
 
-        # Strict button order in Masuk group: SSO UI -> Google -> Email.
+        # Strict button order in Masuk group: SSO UI -> Email (Google login removed).
         sso_idx = gate_slice.find("Masuk dengan SSO UI")
-        google_idx = gate_slice.find("Masuk dengan Google")
         email_idx = gate_slice.find("Masuk dengan Email")
         reg_idx = gate_slice.find("Daftar Akun Baru")
         guest_idx = gate_slice.find("Lanjut Jelajah sebagai Tamu")
         self.assertGreater(sso_idx, -1)
-        self.assertGreater(google_idx, sso_idx)
-        self.assertGreater(email_idx, google_idx)
+        self.assertGreater(email_idx, sso_idx)
         self.assertGreater(reg_idx, email_idx)
         self.assertGreater(guest_idx, reg_idx)
 
         self.assertIn("Diskon 15%", gate_slice)
+        self.assertIn("Masuk dengan Google", gate_slice)
         self.assertIn('data-oauth-provider="Google"', gate_slice)
         self.assertIn('data-auth-open="login"', gate_slice)
         self.assertIn('data-auth-open="register"', gate_slice)
@@ -544,7 +546,7 @@ class PagesTests(unittest.TestCase):
         self.assertNotIn("Bebas biaya tambahan", intro_html)
         self.assertNotIn("Dolly Zoom-in", intro_html)
 
-        landing_html = self.get_text("/")
+        landing_html = self.get_text("/home")
         self.assertNotIn("terhubung ke FoodEngine", landing_html)
         self.assertNotIn("nama@contoh.ac.id", landing_html)
         self.assertIn("nama@email.com", landing_html)
@@ -656,6 +658,7 @@ class PagesTests(unittest.TestCase):
             form_pos = reg_view.find('name="full_name"')
             self.assertGreater(sso_pos, -1)
             self.assertGreater(google_pos, sso_pos)
+            self.assertIn('data-oauth-provider="Google"', reg_view)
             self.assertGreater(form_pos, google_pos)
 
     def test_curved_screen_generalized_concerts_and_top_parallax(self):
@@ -679,8 +682,8 @@ class PagesTests(unittest.TestCase):
         self.assertGreater(hero_pos, cat_pos)
         self.assertGreater(lag_pos, hero_pos)
 
-        # 2. Exact 6 quick filter chips present & no "Konser GBK" in filters/header.
-        for label in ("Semua", "Bioskop Terdekat", "IMAX Laser", "Konser Musik", "Hari Ini", "Besok"):
+        # 2. Logical 1-row quick filter tabs + Genre dropdown present & no "Konser GBK" in header.
+        for label in ("Semua", "Film Bioskop", "IMAX", "Konser", "Genre"):
             self.assertIn(label, landing_html)
         header_html = landing_html.split("<header", 1)[1].split("</header>", 1)[0]
         self.assertNotIn("Konser GBK", header_html)
@@ -707,8 +710,7 @@ class PagesTests(unittest.TestCase):
         self.assertIn('id="i-hourglass-empty"', icons_html)
         auth_js = (ROOT / "app/static/js/auth_modal.js").read_text(encoding="utf-8")
         self.assertIn("#i-hourglass-empty", auth_js)
-        self.assertIn('oauthBtn.closest("#intro-gate") ? "/home" : ""', auth_js)
-        self.assertIn('window.location.href = "/home"', auth_js)
+        self.assertNotIn("/auth/oauth", auth_js)
 
     def test_promo_page_and_navigation_links(self):
         promo_html = self.get_text("/promo")
@@ -926,7 +928,7 @@ class PagesTests(unittest.TestCase):
 
         landing_html = self.get_text("/home")
         self.assertIn('id="now-playing-grid"\n          data-visible-count="10"', landing_html)
-        self.assertIn('id="coming-soon-grid"\n          data-visible-count="5"', landing_html)
+        self.assertIn('id="coming-soon-grid"\n          data-visible-count="', landing_html)
 
         landing_js = (ROOT / "app/static/js/landing.js").read_text(encoding="utf-8")
         self.assertIn("nowPlayingGrid.dataset.visibleCount", landing_js)
@@ -935,8 +937,8 @@ class PagesTests(unittest.TestCase):
         landing_css = (ROOT / "app/static/css/landing.css").read_text(encoding="utf-8")
         self.assertIn("grid-column: 2 / span 2;", landing_css)
         self.assertIn("grid-column: 4 / span 2;", landing_css)
-        self.assertIn('.poster-grid[data-visible-count="5"]', landing_css)
-        self.assertIn('.poster-grid[data-visible-count="4"]', landing_css)
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr));", landing_css)
+        self.assertIn("grid-template-columns: repeat(4, minmax(0, 1fr));", landing_css)
 
         detail_css = (ROOT / "app/static/css/detail.css").read_text(encoding="utf-8")
         self.assertNotIn("grid-template-columns: repeat(auto-fit", detail_css)

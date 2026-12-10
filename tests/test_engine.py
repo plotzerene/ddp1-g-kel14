@@ -290,10 +290,13 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/visualizer/studio/tidak-ada").status_code, 404)
 
     def test_landing_sends_every_event_to_the_visualizer(self):
+        from engines.catalog_engine import movies_by_status
         page = self.client.get("/home").get_data(as_text=True)
-        for event in EVENTS.values():
-            param = "event" if event.kind == "concert" else "film"
-            self.assertIn(f"{param}={event.event_id}", page)
+        self.assertIn("event=coldplay-gbk", page)
+        now_playing = movies_by_status("now_playing")
+        self.assertGreater(len(now_playing), 0)
+        for movie in now_playing[:10]:
+            self.assertIn(f"film={movie['id']}", page)
         self.assertIn("Lihat trailer", page)
         redirect = self.client.get("/visualizer/?type=cinema&film=la-la-land")
         self.assertIn("/visualizer/studio/xxi-regular?film=la-la-land", redirect.headers["Location"])

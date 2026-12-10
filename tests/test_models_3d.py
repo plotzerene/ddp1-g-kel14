@@ -46,9 +46,9 @@ class ModelFilesTests(unittest.TestCase):
         cls.client = create_app().test_client()
 
     def test_three_model_folders_are_in_static_models(self):
-        for folder in ("camp_nou_stadium", "cinema_theater_lounge_sofa", "cinemamovie_theater_interior"):
+        for folder in ("cinema_theater_lounge_sofa", "cinemamovie_theater_interior"):
             self.assertTrue((MODELS / folder).is_dir(), folder)
-        # camp_nou_stadium/ boleh tetap ada di disk, tetapi TIDAK dimuat (lihat SceneSourceGuardTests).
+        # camp_nou_stadium/ tidak dimuat oleh aplikasi (lihat SceneSourceGuardTests).
 
     def test_no_zip_left_in_project_root(self):
         self.assertEqual(list(ROOT.glob("*.zip")), [])

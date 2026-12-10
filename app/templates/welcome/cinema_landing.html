@@ -1,0 +1,400 @@
+{% extends "base.html" %}
+{% set step = "cinema-landing" %}
+{% set body_class = "cinema-landing" %}
+{% set theme_color = "#0B0F17" %}
+{% block title %}Pilih kursi bioskop &amp; konser sebelum bayar{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cinema_landing.css') }}">
+{% endblock %}
+
+{#- Penonton: titik (0,0) = pusat kepala. Lapisan: back-layer, torso, head > (head-under, head-base, face-features > eyes > eye-pupils, front-headgear). -#}
+{% macro torso_path(w) -%}
+M-{{ w }},430 L-{{ w }},150 C-{{ w }},104 -{{ w * 0.8 }},80 -40,72 L40,72 C{{ w * 0.8 }},80 {{ w }},104 {{ w }},150 L{{ w }},430 Z
+{%- endmacro %}
+
+{% macro hair_short(c) -%}
+<path d="M-46,-2 C-50,-44 -22,-60 2,-58 C30,-58 50,-42 46,-2 C42,-22 26,-32 4,-32 C-20,-32 -40,-22 -46,-2Z" fill="{{ c }}"/>
+{%- endmacro %}
+
+{% macro hair_fringe(c) -%}
+<path d="M-46,8 C-52,-42 -18,-60 4,-58 C32,-56 52,-36 46,8 C42,-16 30,-30 10,-36 C-4,-24 -28,-16 -46,8Z" fill="{{ c }}"/>
+{%- endmacro %}
+
+{% macro peci(band) -%}
+<path d="M-45,-22 L-41,-60 Q0,-70 41,-60 L45,-22 Q0,-30 -45,-22Z" fill="#17171C"/>
+<path d="M-40,-57 Q0,-66 40,-57" stroke="#34343E" stroke-width="3" fill="none"/>
+{%- if band %}
+<path d="M-44.5,-27 Q0,-35 44.5,-27" stroke="#D6A93A" stroke-width="4" fill="none"/>
+<path d="M0,-44 L5,-38 L0,-32 L-5,-38Z" fill="#D6A93A"/>
+{%- endif %}
+{%- endmacro %}
+
+{% macro person(p) -%}
+{%- set key = p.r ~ "-" ~ p.g -%}
+{%- set hair = p.hair | default("#1E1714") -%}
+<g class="aud" data-region="{{ p.r }}" data-gender="{{ p.g }}" data-x="{{ p.x }}" data-y="{{ p.y }}" data-k="{{ p.k }}" transform="translate({{ p.x }} {{ p.y }}) scale({{ p.k }})">
+  <g class="back-layer">
+    {%- if p.g == "f" and key not in ("maluku-f", "papua-f") %}
+    <ellipse cx="0" cy="-2" rx="52" ry="58" fill="{{ hair }}"/>
+    {%- endif %}
+    {%- if key == "betawi-f" %}
+    <circle cx="0" cy="-58" r="19" fill="{{ hair }}"/>
+    {%- elif key == "batak-f" or key == "bali-f" %}
+    <circle cx="0" cy="-60" r="18" fill="{{ hair }}"/>
+    {%- elif key == "dayak-m" %}
+    {%- for a in (-52, -35, -18, 0, 18, 35, 52) %}
+    <use href="#fx-enggang" transform="translate(0 -44) rotate({{ a }})"/>
+    {%- endfor %}
+    {%- elif key == "dayak-f" %}
+    {%- for a in (-42, -28, -14, 0, 14, 28, 42) %}
+    <use href="#fx-ruai" transform="translate(0 -44) rotate({{ a }}) scale(1.08)"/>
+    {%- endfor %}
+    {%- elif key == "toraja-f" %}
+    <path d="M-42,2 C-52,34 -50,70 -45,98" stroke="{{ hair }}" stroke-width="13" stroke-linecap="round" fill="none"/>
+    <path d="M42,2 C52,34 50,70 45,98" stroke="{{ hair }}" stroke-width="13" stroke-linecap="round" fill="none"/>
+    <path d="M-48,30 L-41,36 M-49,50 L-42,56 M-47,70 L-40,76 M48,30 L41,36 M49,50 L42,56 M47,70 L40,76" stroke="#3A2B24" stroke-width="2" stroke-linecap="round"/>
+    <rect x="-50" y="98" width="10" height="9" rx="2" fill="#D63A2F"/><rect x="-49" y="107" width="8" height="12" rx="2" fill="#F0B23A"/>
+    <rect x="40" y="98" width="10" height="9" rx="2" fill="#D63A2F"/><rect x="41" y="107" width="8" height="12" rx="2" fill="#F0B23A"/>
+    {%- elif key == "maluku-f" %}
+    <path d="M-58,-6 C-60,-68 60,-68 58,-6 C58,30 70,70 96,104 L-96,104 C-70,70 -58,30 -58,-6Z" fill="#C3202F"/>
+    {%- elif key == "papua-m" %}
+    {%- for a in range(-60, 61, 10) %}
+    <use href="#fx-kasuari" transform="translate(0 -40) rotate({{ a }})"/>
+    {%- endfor %}
+    {%- elif key == "papua-f" %}
+    <path d="M-58,-6 C-60,-68 60,-68 58,-6 C58,30 70,70 96,104 L-96,104 C-70,70 -58,30 -58,-6Z" fill="#1C1C22"/>
+    {%- for a in range(-48, 49, 12) %}
+    <use href="#fx-kasuari" transform="translate(0 -46) rotate({{ a }}) scale(.82)"/>
+    {%- endfor %}
+    {%- endif %}
+  </g>
+
+  <g class="torso">
+    <rect x="-14" y="30" width="28" height="50" rx="10" fill="{{ p.skin }}"/>
+    <path d="M-14,46 Q0,58 14,46 L14,62 L-14,62Z" fill="#000" opacity=".12"/>
+    {%- if key == "betawi-m" %}
+    <path d="{{ torso_path(98) }}" fill="#F5F3EE"/>
+    <path d="M-16,70 L0,94 L16,70" fill="none" stroke="#DAD4C7" stroke-width="3"/>
+    <path d="M0,94 L0,430" stroke="#E2DDD1" stroke-width="2"/>
+    <circle cx="0" cy="118" r="3" fill="#CFC8B8"/><circle cx="0" cy="150" r="3" fill="#CFC8B8"/>
+    <path d="M-40,70 Q0,58 40,70 L36,80 Q0,70 -36,80Z" fill="url(#pt-betawi)"/>
+    <path d="M-52,74 C-44,90 -40,110 -40,140 L-40,430 L-14,430 L-14,120 C-14,96 -24,82 -34,72Z" fill="url(#pt-betawi)"/>
+    <path d="M52,74 C44,90 40,110 40,140 L40,430 L14,430 L14,120 C14,96 24,82 34,72Z" fill="url(#pt-betawi)"/>
+    {%- elif key == "betawi-f" %}
+    <path d="{{ torso_path(88) }}" fill="#F2C12E"/>
+    <path d="M-30,72 L0,136 L30,72Z" fill="#FBE6A6"/>
+    <path d="M-32,72 L0,138 L32,72" fill="none" stroke="#FFF3C9" stroke-width="5" stroke-linejoin="round"/>
+    {%- for fx, fy in ((-20, 156), (20, 156), (-24, 196), (24, 196), (-26, 236), (26, 236), (-62, 118), (62, 118)) %}
+    <use href="#fx-bunga" transform="translate({{ fx }} {{ fy }})"/>
+    {%- endfor %}
+    {%- elif key == "batak-m" %}
+    <path d="{{ torso_path(98) }}" fill="url(#pt-ulos)"/>
+    <path d="M-26,70 L0,120 L26,70Z" fill="{{ p.skin }}"/>
+    <path d="M-30,70 L0,124 L30,70" fill="none" stroke="#2C0F17" stroke-width="5"/>
+    <path d="M-96,170 L-30,124 M96,170 L30,124" stroke="#2C0F17" stroke-width="4"/>
+    <rect x="-98" y="222" width="196" height="24" fill="url(#pt-belt)"/>
+    {%- elif key == "batak-f" %}
+    <path d="{{ torso_path(88) }}" fill="url(#pt-ulos-dot)"/>
+    <path d="M-40,72 Q0,100 40,72Z" fill="{{ p.skin }}"/>
+    <path d="M-88,124 C-60,92 -30,100 0,112 C30,100 60,92 88,124" stroke="#5A1324" stroke-width="7" fill="none"/>
+    <rect x="-88" y="226" width="176" height="18" fill="#D9A84A"/>
+    <circle cx="0" cy="114" r="9" fill="#E2B33E"/><path d="M-7,120 L0,138 L7,120Z" fill="#E2B33E"/><circle cx="0" cy="114" r="3.5" fill="#B8862A"/>
+    {%- elif key == "dayak-m" %}
+    <path d="{{ torso_path(98) }}" fill="{{ p.skin }}"/>
+    <path d="M-84,118 q8,-10 16,0 q8,10 16,0 M68,118 q8,-10 16,0 q8,10 16,0" stroke="#3A2A22" stroke-width="2.4" fill="none"/>
+    <path d="M-74,84 C-60,76 -40,72 -26,74 L-6,170 L-6,430 L-74,430Z" fill="#C79A5B" stroke="#B3262E" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M74,84 C60,76 40,72 26,74 L6,170 L6,430 L74,430Z" fill="#C79A5B" stroke="#B3262E" stroke-width="6" stroke-linejoin="round"/>
+    <circle cx="-40" cy="200" r="11" fill="#B3262E"/><circle cx="-40" cy="200" r="5" fill="#E3B341"/>
+    <circle cx="40" cy="200" r="11" fill="#B3262E"/><circle cx="40" cy="200" r="5" fill="#E3B341"/>
+    <path d="M-52,250 l12,-14 l12,14 M28,250 l12,-14 l12,14" stroke="#3D7A4F" stroke-width="4" fill="none"/>
+    <path d="M-30,74 Q0,112 30,74" fill="none" stroke="#EDE3CB" stroke-width="5.5" stroke-dasharray="0.1 7.5" stroke-linecap="round"/>
+    <circle cx="0" cy="106" r="7" fill="#B3262E"/><circle cx="0" cy="106" r="3" fill="#E3B341"/>
+    {%- elif key == "dayak-f" %}
+    <path d="{{ torso_path(88) }}" fill="#B98653"/>
+    <path d="M-88,150 C-88,110 -72,86 -46,76 L-60,140Z M88,150 C88,110 72,86 46,76 L60,140Z" fill="#A16F40"/>
+    <path d="M-40,72 Q0,94 40,72" stroke="#B3262E" stroke-width="7" fill="none"/>
+    <path d="M-34,84 Q0,110 34,84" stroke="#E3B341" stroke-width="4" fill="none" stroke-dasharray="5 4"/>
+    <circle cx="0" cy="146" r="24" fill="#B3262E"/><circle cx="0" cy="146" r="15" fill="#E3B341"/><circle cx="0" cy="146" r="7" fill="#3D7A4F"/>
+    <path d="M-60,196 q10,-14 20,0 q10,14 20,0 q10,-14 20,0 q10,14 20,0 q10,-14 20,0 q10,14 20,0" stroke="#3D7A4F" stroke-width="4" fill="none"/>
+    <rect x="-88" y="236" width="176" height="20" fill="#C8242F"/>
+    {%- elif key == "toraja-m" %}
+    <path d="{{ torso_path(98) }}" fill="url(#pt-toraja)"/>
+    <path d="M-20,70 L0,100 L20,70Z" fill="{{ p.skin }}"/>
+    <path d="M26,70 L74,78 L-36,430 L-84,430Z" fill="url(#pt-sash)"/>
+    <path d="M74,78 L-36,430" stroke="#7A1E22" stroke-width="3"/>
+    <rect x="-98" y="230" width="196" height="16" fill="#E1B046"/>
+    {%- elif key == "toraja-f" %}
+    <path d="{{ torso_path(88) }}" fill="url(#pt-toraja)"/>
+    <path d="M-54,74 Q0,132 54,74 L40,70 Q0,104 -40,70Z" fill="#F0B23A"/>
+    <path d="M-46,80 L-36,92 L-26,84 L-16,98 L-6,88 L0,100 L6,88 L16,98 L26,84 L36,92 L46,80" stroke="#C42F2E" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+    <rect x="-88" y="228" width="176" height="24" fill="url(#pt-manik)"/>
+    {%- elif key == "maluku-m" %}
+    <path d="{{ torso_path(98) }}" fill="#1B1B21"/>
+    <path d="M-24,70 L0,150 L24,70Z" fill="#F4F2EC"/>
+    <path d="M-28,82 C-42,130 -42,210 -32,430" stroke="#D6A93A" stroke-width="5" fill="none"/>
+    <path d="M28,82 C42,130 42,210 32,430" stroke="#D6A93A" stroke-width="5" fill="none"/>
+    {%- for ly in (120, 170, 220, 270) %}
+    <ellipse cx="-48" cy="{{ ly }}" rx="9" ry="4" transform="rotate(-30 -48 {{ ly }})" fill="#D6A93A"/>
+    <ellipse cx="48" cy="{{ ly }}" rx="9" ry="4" transform="rotate(30 48 {{ ly }})" fill="#D6A93A"/>
+    {%- endfor %}
+    <circle cx="0" cy="166" r="3" fill="#1B1B21"/><circle cx="0" cy="190" r="3" fill="#D6A93A"/>
+    {%- elif key == "maluku-f" %}
+    <path d="{{ torso_path(88) }}" fill="#FBFAF7"/>
+    <path d="M-62,82 Q0,72 62,82 L68,430 L-68,430Z" fill="#C3202F"/>
+    <path d="M-52,96 Q-26,118 0,102 Q26,118 52,96" stroke="#E2B33E" stroke-width="5" fill="none"/>
+    <path d="M-44,130 Q-22,148 0,134 Q22,148 44,130" stroke="#E2B33E" stroke-width="3.5" fill="none"/>
+    {%- for fx, fy in ((-34, 180), (0, 168), (34, 180), (-20, 222), (20, 222)) %}
+    <use href="#fx-emas" transform="translate({{ fx }} {{ fy }})"/>
+    {%- endfor %}
+    {%- elif key == "papua-m" %}
+    <path d="{{ torso_path(98) }}" fill="{{ p.skin }}"/>
+    <path d="M-14,96 Q-40,112 -66,104 M14,96 Q40,112 66,104" stroke="#000" stroke-opacity=".12" stroke-width="3" fill="none"/>
+    <path d="M-70,80 L52,430 M70,80 L-52,430" stroke="#1E1A18" stroke-width="10"/>
+    <path d="M-70,80 L52,430 M70,80 L-52,430" stroke="#F1ECE0" stroke-width="4" stroke-dasharray="0.1 9" stroke-linecap="round"/>
+    <path d="M-34,74 Q0,114 34,74" fill="none" stroke="#F4EFE4" stroke-width="7" stroke-dasharray="0.1 8" stroke-linecap="round"/>
+    <path d="M-30,80 Q0,118 30,80" fill="none" stroke="#F4EFE4" stroke-width="4" stroke-dasharray="6 6"/>
+    {%- elif key == "papua-f" %}
+    <path d="{{ torso_path(88) }}" fill="#1E1E25"/>
+    <path d="M-66,86 L-58,110 L-50,90 L-42,116 L-34,94 L-26,120 L-18,98 L-10,122 L-2,100 L6,122 L14,98 L22,120 L30,94 L38,116 L46,90 L54,110 L62,86 Q0,64 -66,86Z" fill="#E2762A"/>
+    <circle cx="0" cy="164" r="22" fill="#F2EEE4"/><circle cx="0" cy="164" r="22" fill="none" stroke="#8A5A2B" stroke-width="3" stroke-dasharray="2 4"/>
+    <circle cx="0" cy="164" r="13" fill="#B3262E"/><circle cx="0" cy="164" r="6" fill="#E3B341"/>
+    <path d="M-24,118 Q0,136 24,118" stroke="#F2EEE4" stroke-width="3" fill="none"/>
+    {%- elif key == "bali-m" %}
+    <path d="{{ torso_path(98) }}" fill="#F6F4EF"/>
+    <path d="M-20,64 L-20,82 L20,82 L20,64" fill="#E7E2D7"/>
+    <path d="M0,82 L0,226" stroke="#E2DDD2" stroke-width="2"/>
+    <circle cx="0" cy="110" r="3.2" fill="#D9A93C"/><circle cx="0" cy="146" r="3.2" fill="#D9A93C"/><circle cx="0" cy="184" r="3.2" fill="#D9A93C"/>
+    <use href="#fx-emas" transform="translate(-46 118) scale(.8)"/>
+    <rect x="-98" y="226" width="196" height="26" fill="#D9A93C"/>
+    <circle cx="0" cy="239" r="11" fill="#E9C25A"/><circle cx="0" cy="239" r="5" fill="#B3262E"/>
+    <rect x="-98" y="252" width="196" height="180" fill="url(#pt-kamben)"/>
+    {%- elif key == "bali-f" %}
+    <path d="{{ torso_path(88) }}" fill="url(#pt-lace)"/>
+    <path d="M-24,70 L0,104 L24,70Z" fill="{{ p.skin }}"/>
+    <path d="M-28,74 Q0,108 28,74" stroke="#E2B33E" stroke-width="5" fill="none"/>
+    <path d="M-6,104 L0,118 L6,104Z" fill="#E2B33E"/>
+    <rect x="-88" y="224" width="176" height="24" fill="#E9B52F"/>
+    <rect x="-88" y="248" width="176" height="184" fill="url(#pt-kamben)"/>
+    <path d="M10,246 L34,246 L30,430 L14,430Z" fill="#E9B52F"/>
+    {%- endif %}
+  </g>
+
+  <g class="head">
+    {%- if key == "maluku-f" or key == "papua-f" %}
+    <path d="M-50,30 C-44,78 -20,96 0,98 C20,96 44,78 50,30Z" fill="{{ '#B51B2A' if key == 'maluku-f' else '#15151A' }}"/>
+    {%- endif %}
+    <g class="head-base">
+      <ellipse cx="-43" cy="6" rx="9" ry="12" fill="{{ p.skin }}"/>
+      <ellipse cx="43" cy="6" rx="9" ry="12" fill="{{ p.skin }}"/>
+      <ellipse cx="0" cy="0" rx="44" ry="50" fill="{{ p.skin }}"/>
+    </g>
+    <g class="face-features">
+      <ellipse cx="-25" cy="22" rx="9" ry="5.5" fill="#EE7E7E" opacity=".32"/>
+      <ellipse cx="25" cy="22" rx="9" ry="5.5" fill="#EE7E7E" opacity=".32"/>
+      <path d="M-31,-13 Q-22,-19 -12,-15 M31,-13 Q22,-19 12,-15" stroke="{{ hair }}" stroke-width="4" stroke-linecap="round" fill="none"/>
+      <g class="eyes">
+        <ellipse cx="-19" cy="3" rx="7.5" ry="8.2" fill="#FFFDF8"/>
+        <ellipse cx="19" cy="3" rx="7.5" ry="8.2" fill="#FFFDF8"/>
+        <g class="eye-pupils">
+          <circle cx="-19" cy="4" r="5.4" fill="#2A1C15"/><circle cx="-17.2" cy="2" r="1.7" fill="#FFF"/>
+          <circle cx="19" cy="4" r="5.4" fill="#2A1C15"/><circle cx="20.8" cy="2" r="1.7" fill="#FFF"/>
+        </g>
+      </g>
+      <path d="M-3,13 Q0.5,18 4,13" stroke="{{ p.shade }}" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+      {%- if p.mouth == "open" %}
+      <path d="M-11,27 Q0,41 11,27Z" fill="#8E3436"/><path d="M-8,28 Q0,30.5 8,28 L7.5,30 Q0,32.5 -7.5,30Z" fill="#FFF"/>
+      {%- else %}
+      <path d="M-10,28 Q0,36 10,28" stroke="{{ '#B0424A' if p.g == 'f' else '#7C3A33' }}" stroke-width="3" stroke-linecap="round" fill="none"/>
+      {%- endif %}
+    </g>
+    <g class="front-headgear">
+      {%- if key == "betawi-m" %}
+      {{ hair_short(hair) }}
+      {{ peci(false) }}
+      {%- elif key == "betawi-f" %}
+      {{ hair_fringe(hair) }}
+      <circle cx="-44" cy="26" r="3.5" fill="#E2B23B"/><circle cx="44" cy="26" r="3.5" fill="#E2B23B"/>
+      {%- elif key == "batak-m" %}
+      {{ hair_short(hair) }}
+      <path d="M-42,-48 C-40,-90 -22,-128 0,-150 C22,-128 40,-90 42,-48Z" fill="url(#pt-ulos)" stroke="#C9242F" stroke-width="3"/>
+      <path d="M-12,-140 L0,-162 L12,-140" stroke="#D52B36" stroke-width="5" fill="none" stroke-linejoin="round"/>
+      <rect x="-45" y="-50" width="90" height="22" rx="6" fill="#B7212C"/>
+      <circle cx="-26" cy="-39" r="5" fill="#E0B13F"/><rect x="-9" y="-47" width="18" height="16" rx="3" fill="#E0B13F"/><circle cx="26" cy="-39" r="5" fill="#E0B13F"/>
+      {%- elif key == "batak-f" %}
+      {{ hair_fringe(hair) }}
+      <rect x="-46" y="-40" width="92" height="15" rx="6" fill="#C7262F"/>
+      <circle cx="-25" cy="-32.5" r="5" fill="#E7B84A"/><circle cx="0" cy="-32.5" r="7" fill="#E7B84A"/><circle cx="25" cy="-32.5" r="5" fill="#E7B84A"/>
+      {%- elif key == "dayak-m" %}
+      {{ hair_short(hair) }}
+      <path d="M-45,-24 C-44,-62 44,-62 45,-24Z" fill="#2C2A30"/>
+      <rect x="-46" y="-34" width="92" height="13" rx="5" fill="url(#pt-manik)"/>
+      <path d="M-45,22 L-45,40 M45,22 L45,40" stroke="#E3B341" stroke-width="3"/>
+      {%- elif key == "dayak-f" %}
+      {{ hair_fringe(hair) }}
+      <rect x="-46" y="-36" width="92" height="14" rx="5" fill="#B3262E"/>
+      <path d="M-40,-29 l6,-4 l6,4 l6,-4 l6,4 l6,-4 l6,4 l6,-4 l6,4 l6,-4 l6,4 l6,-4 l6,4 l6,-4" stroke="#E3B341" stroke-width="2.4" fill="none"/>
+      <path d="M-46,20 L-46,42 M46,20 L46,42" stroke="#E3B341" stroke-width="3"/>
+      <circle cx="-46" cy="46" r="4.5" fill="#B3262E"/><circle cx="46" cy="46" r="4.5" fill="#B3262E"/>
+      {%- elif key == "toraja-m" %}
+      {{ hair_short(hair) }}
+      <path d="M-42,-26 L-38,-96 Q0,-128 38,-96 L42,-26 Q0,-34 -42,-26Z" fill="url(#pt-toraja-hat)"/>
+      <path d="M-38,-96 Q0,-128 38,-96" stroke="#E1B046" stroke-width="4" fill="none"/>
+      <path d="M-42,-26 L-41,-46 Q0,-54 41,-46 L42,-26 Q0,-34 -42,-26Z" fill="#E1B046"/>
+      <path d="M-36,-38 l6,-5 l6,5 l6,-5 l6,5 l6,-5 l6,5 l6,-5 l6,5 l6,-5 l6,5 l6,-5" stroke="#A8322A" stroke-width="2" fill="none"/>
+      {%- elif key == "toraja-f" %}
+      {{ hair_fringe(hair) }}
+      <rect x="-46" y="-36" width="92" height="14" rx="5" fill="url(#pt-manik)"/>
+      <path d="M0,-39 L8,-29 L0,-19 L-8,-29Z" fill="#2F8F6A" stroke="#F0B23A" stroke-width="2"/>
+      <rect x="-48" y="22" width="6" height="15" rx="3" fill="#D63A2F"/><rect x="42" y="22" width="6" height="15" rx="3" fill="#D63A2F"/>
+      {%- elif key == "maluku-m" %}
+      {{ hair_short(hair) }}
+      {{ peci(true) }}
+      {%- elif key == "maluku-f" %}
+      {%- for a in (-54, -36, -18, 0, 18, 36, 54) %}
+      <use href="#fx-kembang" transform="translate(0 -50) rotate({{ a }})"/>
+      {%- endfor %}
+      <path d="M-50,10 C-55,-60 55,-60 50,10 L44,8 C46,-46 -46,-46 -44,8Z" fill="#B51B2A"/>
+      {%- elif key == "papua-m" %}
+      {{ hair_short(hair) }}
+      <rect x="-48" y="-40" width="96" height="16" rx="6" fill="#F3EEE2" stroke="#B23A2A" stroke-width="2"/>
+      {%- for bx in (-32, -16, 0, 16, 32) %}
+      <path d="M{{ bx }},-38 L{{ bx + 5 }},-32 L{{ bx }},-26 L{{ bx - 5 }},-32Z" fill="#8A5A2B"/>
+      {%- endfor %}
+      {%- elif key == "papua-f" %}
+      <path d="M-50,10 C-55,-60 55,-60 50,10 L44,8 C46,-46 -46,-46 -44,8Z" fill="#15151A"/>
+      <rect x="-48" y="-44" width="96" height="15" rx="6" fill="#F3EEE2" stroke="#B23A2A" stroke-width="2"/>
+      {%- for bx in (-30, -15, 0, 15, 30) %}
+      <path d="M{{ bx }},-42 L{{ bx + 4.5 }},-36.5 L{{ bx }},-31 L{{ bx - 4.5 }},-36.5Z" fill="#8A5A2B"/>
+      {%- endfor %}
+      {%- elif key == "bali-m" %}
+      {{ hair_short(hair) }}
+      <path d="M-47,-18 C-48,-54 48,-54 47,-18 Q0,-28 -47,-18Z" fill="#F7F5F0"/>
+      <path d="M-40,-30 Q0,-40 40,-30 M-30,-44 Q0,-50 30,-44" stroke="#DCD6C9" stroke-width="2.4" fill="none"/>
+      <path d="M-9,-42 L0,-66 L9,-42Z" fill="#F7F5F0" stroke="#DCD6C9" stroke-width="2"/>
+      <circle cx="0" cy="-36" r="4.5" fill="#E2B33E"/>
+      {%- elif key == "bali-f" %}
+      {{ hair_fringe(hair) }}
+      <path d="M-42,-40 C-42,-82 -20,-106 0,-112 C20,-106 42,-82 42,-40 Q0,-54 -42,-40Z" fill="#E2B33E"/>
+      <path d="M-30,-52 C-28,-78 -14,-92 0,-96 C14,-92 28,-78 30,-52" stroke="#B8862A" stroke-width="2.6" fill="none"/>
+      <path d="M-16,-58 L-12,-80 M0,-58 L0,-88 M16,-58 L12,-80" stroke="#B8862A" stroke-width="2.4"/>
+      <circle cx="0" cy="-70" r="5" fill="#C8202F"/>
+      <g transform="translate(-44 -22)"><circle cx="0" cy="-6" r="5.5" fill="#D2283A"/><circle cx="6" cy="-1" r="5.5" fill="#D2283A"/><circle cx="3" cy="6" r="5.5" fill="#D2283A"/><circle cx="-4" cy="5" r="5.5" fill="#D2283A"/><circle cx="-6" cy="-2" r="5.5" fill="#D2283A"/><circle r="3" fill="#F6D04D"/></g>
+      {%- endif %}
+    </g>
+  </g>
+</g>
+{%- endmacro %}
+
+{#- Baris 5-4-5. Pasangan satu daerah tidak pernah bersebelahan; mahkota tinggi di tepi baris belakang, atau di baris tengah/depan jauh di bawah CTA. -#}
+{% set back_row = [
+  {"r": "dayak",  "g": "m", "x": 160,  "skin": "#B9784C", "shade": "#8E5634", "mouth": "smile"},
+  {"r": "toraja", "g": "f", "x": 480,  "skin": "#EBC09A", "shade": "#C08E68", "mouth": "open"},
+  {"r": "betawi", "g": "m", "x": 800,  "skin": "#D9A074", "shade": "#AC7650", "mouth": "smile"},
+  {"r": "maluku", "g": "f", "x": 1120, "skin": "#D69C70", "shade": "#A9714B", "mouth": "smile"},
+  {"r": "papua",  "g": "m", "x": 1440, "skin": "#8C5634", "shade": "#643A20", "mouth": "open", "hair": "#141010"},
+] %}
+{% set mid_row = [
+  {"r": "batak",  "g": "m", "x": 320,  "skin": "#C68A5E", "shade": "#97603C", "mouth": "smile"},
+  {"r": "papua",  "g": "f", "x": 640,  "skin": "#9A603D", "shade": "#6E4026", "mouth": "smile", "hair": "#141010"},
+  {"r": "toraja", "g": "m", "x": 960,  "skin": "#C58B62", "shade": "#96603E", "mouth": "open"},
+  {"r": "bali",   "g": "f", "x": 1280, "skin": "#E8B98E", "shade": "#BC8B62", "mouth": "open"},
+] %}
+{% set front_row = [
+  {"r": "betawi", "g": "f", "x": 160,  "skin": "#F0C8A0", "shade": "#C79A74", "mouth": "open"},
+  {"r": "dayak",  "g": "f", "x": 480,  "skin": "#D7A27A", "shade": "#A87452", "mouth": "smile"},
+  {"r": "bali",   "g": "m", "x": 800,  "skin": "#C98E62", "shade": "#9A643E", "mouth": "open"},
+  {"r": "batak",  "g": "f", "x": 1120, "skin": "#E5B48A", "shade": "#B88660", "mouth": "smile"},
+  {"r": "maluku", "g": "m", "x": 1440, "skin": "#A86C45", "shade": "#7C4C2C", "mouth": "smile"},
+] %}
+
+{% block content %}
+<section class="cinema-hero" id="cinema-landing" aria-labelledby="cinema-hero-title">
+  <div class="cinema-hero__backdrop" aria-hidden="true"></div>
+  <div class="cinema-hero__ambient" aria-hidden="true"></div>
+
+  <div class="cinema-hero__copy">
+    <h1 class="cinema-wordmark" id="cinema-hero-title" aria-label="titiket.com">
+      <span class="cinema-wordmark__name">titiket</span>
+      <span class="cinema-wordmark__dot" aria-hidden="true"></span>
+      <span class="cinema-wordmark__tld">com</span>
+    </h1>
+    <p class="cinema-hero__lede">Intip pandangan dari kursimu dalam 3D, di studio bioskop maupun tribun konser, sebelum tiketnya kamu bayar.</p>
+
+    <div class="cinema-auth cinema-auth--guest" data-cinema-auth="guest">
+      <div class="cinema-cta" data-cinema-cta="guest">
+        <button type="button" class="btn liquid-glass-btn-primary cinema-cta__btn" data-auth-open="login">Masuk</button>
+        <button type="button" class="liquid-glass-pill cinema-cta__btn cinema-cta__btn--ghost" data-auth-open="register">Daftar</button>
+      </div>
+      <a class="cinema-guest-link" href="{{ url_for('landing.index') }}" data-cinema-guest>Masuk sebagai tamu</a>
+    </div>
+    <div class="cinema-auth cinema-auth--member" data-cinema-auth="member">
+      <div class="cinema-cta" data-cinema-cta="member">
+        <a class="btn liquid-glass-btn-primary cinema-cta__btn" href="{{ url_for('landing.index') }}">Masuk ke Katalog</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="cinema-stage" id="cinema-stage">
+    <svg class="cinema-crowd" id="cinema-crowd" viewBox="0 118 1600 480" preserveAspectRatio="xMidYMin slice" role="img" aria-labelledby="cinema-crowd-title">
+      <title id="cinema-crowd-title">Penonton bioskop berbaju adat Betawi, Batak, Dayak, Toraja, Maluku, Papua, dan Bali</title>
+      <defs>
+        <pattern id="pt-betawi" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#2D5BA6"/><rect width="4" height="14" fill="#7FA6E0"/><rect width="14" height="4" fill="#7FA6E0" opacity=".7"/><rect x="9" width="1.5" height="14" fill="#E9F0FB"/></pattern>
+        <pattern id="pt-ulos" width="9" height="10" patternUnits="userSpaceOnUse"><rect width="9" height="10" fill="#4A1824"/><rect width="2" height="10" fill="#6B2433"/><rect x="5" width="1" height="10" fill="#B07A3A"/></pattern>
+        <pattern id="pt-ulos-dot" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#7C1C33"/><circle cx="4" cy="4" r="1.6" fill="#D9A84A"/><circle cx="12" cy="12" r="1.6" fill="#E6C76E"/></pattern>
+        <pattern id="pt-belt" width="12" height="24" patternUnits="userSpaceOnUse"><rect width="12" height="24" fill="#3E4F8C"/><path d="M0,12 L6,4 L12,12 L6,20Z" fill="#D9637A"/><rect width="12" height="3" fill="#E8D7B0"/><rect y="21" width="12" height="3" fill="#E8D7B0"/></pattern>
+        <pattern id="pt-toraja" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#D8402E"/><rect width="2.5" height="10" fill="#F0A13A"/><rect x="6" width="1.2" height="10" fill="#8E1F24"/></pattern>
+        <pattern id="pt-toraja-hat" width="8" height="10" patternUnits="userSpaceOnUse"><rect width="8" height="10" fill="#C42F2E"/><rect width="2" height="10" fill="#A72426"/></pattern>
+        <pattern id="pt-sash" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="12" height="12" fill="#B8302C"/><rect width="2" height="12" fill="#5B3A78"/><rect x="6" width="2" height="12" fill="#E07A3A"/></pattern>
+        <pattern id="pt-manik" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#E0A630"/><path d="M0,9 L3,3 L6,9 L9,3 L12,9" stroke="#C42F2E" stroke-width="2" fill="none"/></pattern>
+        <pattern id="pt-kamben" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#6E1B2D"/><path d="M9,3 L14,9 L9,15 L4,9Z" fill="none" stroke="#D3A440" stroke-width="1.4"/></pattern>
+        <pattern id="pt-lace" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#FBFAF7"/><circle cx="3" cy="3" r="1.4" fill="#DCD7CE"/><circle cx="9" cy="9" r="2" fill="none" stroke="#E1DCD3"/></pattern>
+        <g id="fx-enggang"><path d="M0,0 C-9,-40 -10,-92 0,-128 C10,-92 9,-40 0,0Z" fill="#EFE9DD"/><path d="M-7.6,-62 L7.6,-62 L7,-48 L-7,-48Z" fill="#2B2725"/><path d="M-5.6,-100 C-4,-112 -2,-121 0,-128 C2,-121 4,-112 5.6,-100Z" fill="#2B2725"/><path d="M0,-4 L0,-120" stroke="#C9C1B1" stroke-width="1.2"/></g>
+        <g id="fx-ruai"><path d="M0,0 C-9,-40 -10,-92 0,-128 C10,-92 9,-40 0,0Z" fill="#DCD3C3"/><path d="M-8,-40 L8,-40 L7.8,-34 L-7.8,-34Z M-7.4,-74 L7.4,-74 L6.8,-67 L-6.8,-67Z M-5,-104 L5,-104 L4,-97 L-4,-97Z" fill="#6B5440"/><path d="M0,-4 L0,-120" stroke="#B8AD99" stroke-width="1.2"/></g>
+        <g id="fx-kasuari"><path d="M-5,0 C-4,-40 -2,-80 0,-100 C2,-80 4,-40 5,0Z" fill="#1E1916"/><path d="M-1.8,-80 L0,-100 L1.8,-80Z" fill="#8A5A2B"/></g>
+        <g id="fx-kembang"><path d="M0,0 L0,-30" stroke="#D9A93A" stroke-width="2.2"/><circle cy="-33" r="5" fill="#E8BC48"/><circle cy="-33" r="2" fill="#FFF2C2"/></g>
+        <g id="fx-bunga"><circle cx="0" cy="-3.4" r="2.8" fill="#E25D86"/><circle cx="3.4" cy="0" r="2.8" fill="#E25D86"/><circle cx="0" cy="3.4" r="2.8" fill="#E25D86"/><circle cx="-3.4" cy="0" r="2.8" fill="#E25D86"/><circle r="1.9" fill="#F6D04D"/><ellipse cx="7" cy="5" rx="3.6" ry="1.8" transform="rotate(35 7 5)" fill="#4E9E6B"/></g>
+        <g id="fx-emas"><circle r="7" fill="none" stroke="#E2B33E" stroke-width="2.6"/><circle r="2.6" fill="#E2B33E"/><path d="M-11,0 L-7,0 M7,0 L11,0 M0,-11 L0,-7 M0,7 L0,11" stroke="#E2B33E" stroke-width="2.2"/></g>
+        <g id="seat">
+          <path class="seat__back" d="M-128,430 L-128,8 C-128,-26 -104,-40 -70,-42 L70,-42 C104,-40 128,-26 128,8 L128,430Z"/>
+          <path class="seat__panel" d="M-106,430 L-106,18 C-106,-6 -90,-19 -62,-20 L62,-20 C90,-19 106,-6 106,18 L106,430Z"/>
+          <path class="seat__rim" d="M-120,4 C-118,-24 -98,-34 -68,-36 L68,-36 C98,-34 118,-24 120,4"/>
+        </g>
+        {#- Kedalaman baris: redupkan RGB saja, alpha tetap 1 (tidak pernah tembus pandang). -#}
+        <filter id="fx-dim-far" color-interpolation-filters="sRGB">
+          <feComponentTransfer><feFuncR type="linear" slope=".6"/><feFuncG type="linear" slope=".64"/><feFuncB type="linear" slope=".76"/></feComponentTransfer>
+        </filter>
+        <filter id="fx-dim-back" color-interpolation-filters="sRGB">
+          <feComponentTransfer><feFuncR type="linear" slope=".7"/><feFuncG type="linear" slope=".74"/><feFuncB type="linear" slope=".84"/></feComponentTransfer>
+        </filter>
+        <filter id="fx-dim-mid" color-interpolation-filters="sRGB">
+          <feComponentTransfer><feFuncR type="linear" slope=".85"/><feFuncG type="linear" slope=".87"/><feFuncB type="linear" slope=".92"/></feComponentTransfer>
+        </filter>
+      </defs>
+
+      {#- Urutan DOM = belakang ke depan. Tiap baris: lajur sandaran tangan (solid) > kursi > penonton.
+          Kursi ~1,2x lebar bahu, puncaknya setinggi telinga. JS menggeser baris tengah/depan (rake) per layar. -#}
+      {% for row, y, k, offset in ((back_row, 190, 0.78, 160), (mid_row, 310, 0.9, 0), (front_row, 440, 1.04, 160)) %}
+      <g class="cinema-row cinema-row--{{ ('back', 'mid', 'front')[loop.index0] }}">
+        <rect class="seat-riser" x="-3000" y="{{ (y + 112 * k) | round(1) }}" width="7600" height="3000"/>
+        <rect class="seat-arm" x="-3000" y="{{ (y + 112 * k) | round(1) }}" width="7600" height="{{ (10 * k) | round(1) }}"/>
+        {%- for i in range(-5, 11) %}
+        <use href="#seat" transform="translate({{ offset + i * 320 }} {{ (y + 44 * k) | round(1) }}) scale({{ (0.88 * k) | round(3) }} {{ k }})"/>
+        {%- endfor %}
+        {%- for p in row %}
+        {{ person(dict(p, y=y, k=k)) }}
+        {%- endfor %}
+      </g>
+      {% endfor %}
+    </svg>
+  </div>
+
+  <div class="cinema-hero__light" aria-hidden="true"></div>
+</section>
+{% endblock %}
+
+{% block footer %}{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/cinema_landing.js') }}"></script>
+{% endblock %}

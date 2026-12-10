@@ -1,0 +1,526 @@
+/* cinema_landing.css: pre-landing bioskop ilustrasi SVG 2.5D di GET /.
+   Semua selektor dikurung body.cinema-landing / .cinema-* agar tidak bocor ke halaman lain. */
+
+body.cinema-landing {
+  min-height: 100svh;
+  overflow-x: clip;
+  background: var(--color-background);
+}
+
+/* Header base.html jadi kaca transparan yang melayang di atas panggung. */
+body.cinema-landing .site-header {
+  position: fixed;
+  inset: 0 0 auto 0;
+  background: rgba(11, 15, 23, 0.32);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Elemen katalog disembunyikan secara visual saja; markup tetap utuh. */
+body.cinema-landing .nav-location-wrap,
+body.cinema-landing .nav-search-wrap {
+  display: none;
+}
+
+body.cinema-landing main {
+  outline: none;
+}
+
+/* ---------- Hero ---------- */
+.cinema-hero {
+  --seat-a: #5E1120;
+  --seat-b: #741628;
+  --seat-rim: #942638;
+  --seat-riser: #3A0A14;
+  position: relative;
+  isolation: isolate;
+  height: 100svh;
+  min-height: 600px;
+  overflow: hidden;
+  color: #F8FAFC;
+}
+
+/* Latar bersih: tanpa sorot statis dari atas. */
+.cinema-hero__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(180deg, #0C1322 0%, #0B0F17 58%, #080B12 100%);
+}
+
+/* Masker sorot bioskop: di atas penonton & latar, di bawah teks/CTA (z 4) dan header.
+   Jernih di titik --mx/--my (kursor, sentuhan, atau titik istirahat dari JS), gelap pekat di sekitarnya. */
+.cinema-hero__light {
+  --mx: 50%;
+  --my: 72%;
+  --spot-r: clamp(560px, 58vmax, 960px);
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    radial-gradient(circle var(--spot-r) at var(--mx) var(--my), rgba(255, 234, 204, 0.07) 0%, rgba(255, 234, 204, 0) 24%),
+    radial-gradient(circle var(--spot-r) at var(--mx) var(--my),
+      rgba(4, 7, 14, 0.04) 0%, rgba(4, 7, 14, 0.04) 18%,
+      rgba(4, 7, 14, 0.58) 42%,
+      rgba(3, 6, 12, 0.84) 75%, rgba(3, 6, 12, 0.9) 100%);
+}
+
+/* Layar sentuh: pendar layar lembut dari atas, bergeser halus mengikuti jari. */
+.cinema-hero__ambient {
+  display: none;
+  position: absolute;
+  top: -30svh;
+  left: -25%;
+  z-index: -1;
+  width: 150%;
+  height: 95svh;
+  pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(214, 228, 255, 0.16) 0%, rgba(214, 228, 255, 0.05) 55%, transparent 100%);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cinema-hero__ambient { display: none; }
+}
+
+/* Layar sentuh: bukaan lebih lebar, istirahat di tengah-atas penonton (pantulan layar). */
+@media (hover: none), (pointer: coarse) {
+  .cinema-hero__light { --spot-r: max(118vw, 64svh); }
+  .cinema-hero__ambient { display: block; }
+}
+
+.cinema-hero__copy {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 760px;
+  margin-inline: auto;
+  padding: clamp(88px, 12.5svh, 128px) 24px clamp(8px, 1.6svh, 16px);
+  text-align: center;
+  animation: cinema-rise 0.9s var(--ease-out) both;
+}
+
+/* Wordmark = replika .brand-logo di header (tokens.css), diperbesar lewat em.
+   Header: 21px, titik 8px, margin 0 2px 2px 2px, align-items center. */
+.cinema-wordmark {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  font-family: inherit;
+  font-size: clamp(52px, min(9.5vw, 15svh), 132px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cinema-wordmark__name {
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.cinema-wordmark__tld {
+  font-weight: 500;
+  color: #FFFFFF;
+}
+
+.cinema-wordmark__dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: calc(8em / 21);
+  height: calc(8em / 21);
+  margin: 0 calc(2em / 21) calc(2em / 21) calc(2em / 21);
+  border-radius: 50%;
+  background-color: #FACC15;
+}
+
+.cinema-hero__lede {
+  max-width: 44ch;
+  margin: clamp(12px, 2svh, 20px) 0 0;
+  font-size: clamp(16px, 1.4vw, 19px);
+  line-height: 1.5;
+  color: rgba(248, 250, 252, 0.78);
+  text-wrap: balance;
+}
+
+/* CTA tamu vs member dikendalikan body[data-authenticated] (diubah auth_modal.js saat masuk/keluar). */
+.cinema-auth {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+body[data-authenticated="1"] .cinema-auth--guest,
+body:not([data-authenticated="1"]) .cinema-auth--member {
+  display: none;
+}
+
+.cinema-cta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: clamp(18px, 3svh, 30px);
+}
+
+body.cinema-landing .cinema-cta__btn {
+  min-width: 140px;
+  min-height: 48px;
+  padding: 0 28px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+body.cinema-landing .cinema-cta__btn:focus:not(:focus-visible) {
+  outline: none;
+}
+
+body.cinema-landing .cinema-cta__btn:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.55);
+  outline-offset: 2px;
+}
+
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:hover,
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:focus-visible,
+body.cinema-landing .cinema-cta__btn.liquid-glass-btn-primary:active {
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+body.cinema-landing .cinema-cta__btn--ghost {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.09);
+  color: #F8FAFC;
+}
+
+body.cinema-landing .cinema-cta__btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.cinema-guest-link {
+  margin-top: 12px;
+  padding: 6px 4px;
+  font-size: 15px;
+  color: rgba(248, 250, 252, 0.8);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: rgba(248, 250, 252, 0.45);
+  transition: color var(--dur-fast) var(--ease-out), text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.cinema-guest-link:hover,
+.cinema-guest-link:focus-visible {
+  color: #F8FAFC;
+  text-decoration-color: currentColor;
+}
+
+.cinema-guest-link:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.55);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* ---------- Panggung penonton (SVG) ---------- */
+/* Tanpa JS: separuh bawah layar. Dengan JS: top & viewBox dihitung dari bawah blok CTA. */
+.cinema-stage {
+  position: absolute;
+  inset: auto 0 0 0;
+  top: 54%;
+  z-index: 1;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.cinema-crowd {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: cinema-seat-in 1.1s var(--ease-out) 0.15s both;
+}
+
+/* Kursi & lajur sandaran tangan: hex solid, opacity 1. */
+.seat__back  { fill: var(--seat-a); }
+.seat__panel { fill: var(--seat-b); }
+.seat__rim   { fill: none; stroke: var(--seat-rim); stroke-width: 5; stroke-linecap: round; }
+.seat-riser  { fill: var(--seat-riser); }
+.seat-arm    { fill: var(--seat-rim); }
+
+/* Kedalaman tanpa transparansi: palet kursi lebih gelap/dingin + filter RGB pada penonton. */
+.cinema-row--back {
+  --seat-a: #3E0D19;
+  --seat-b: #4C1121;
+  --seat-rim: #63192B;
+  --seat-riser: #26080F;
+}
+
+.cinema-row--mid {
+  --seat-a: #4E0F1C;
+  --seat-b: #611425;
+  --seat-rim: #7C2032;
+  --seat-riser: #300911;
+}
+
+/* Baris paling belakang di susunan mobile 4 baris (dibuat JS). */
+.cinema-row--far {
+  --seat-a: #330A14;
+  --seat-b: #3F0E1B;
+  --seat-rim: #541525;
+  --seat-riser: #1F060C;
+}
+
+.cinema-row--far .aud  { filter: url(#fx-dim-far); }
+.cinema-row--back .aud { filter: url(#fx-dim-back); }
+.cinema-row--mid .aud  { filter: url(#fx-dim-mid); }
+
+@keyframes cinema-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes cinema-seat-in {
+  from { opacity: 0; transform: translateY(28px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (max-width: 640px) {
+  .cinema-hero__copy { padding-top: clamp(92px, 12svh, 116px); }
+  body.cinema-landing .cinema-cta__btn { min-width: 128px; }
+}
+
+/* Mobile: ruang antara bawah header (--hero-top) dan puncak mahkota penonton (--hero-space), keduanya dari JS,
+   jadi kotak flex; blok hero duduk di tengahnya dengan bias optis ~3% ke atas (padding bawah 6%). */
+@media (max-width: 767px) {
+  .cinema-hero__copy {
+    position: absolute;
+    inset: var(--hero-top, calc(var(--header-height) + 24px)) 0 auto;
+    height: var(--hero-space, auto);
+    justify-content: safe center;
+    padding: 0 24px calc(var(--hero-space, 0px) * 0.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinema-hero__copy,
+  .cinema-crowd { animation: none; }
+}
+
+/* ---------- Selalu Dark Cinema ----------
+   Halaman / tidak ikut tema terang. Token yang ditimpa tema terang di <html> (tokens.css)
+   dan di <body> (liquid_glass.css) dikembalikan ke nilai gelapnya, khusus halaman ini.
+   Pilihan tema tersimpan (localStorage / html[data-theme]) tidak disentuh, jadi /home dan
+   halaman lain tetap mengikuti pilihan pengunjung. */
+html[data-theme="light"]:has(> body.cinema-landing) {
+  color-scheme: dark;
+  --color-accent: #0D9488;
+  --color-accent-hover: #14B8A6;
+  --color-background: #0B0F17;
+  --color-card: #161F30;
+  --color-foreground: #F8FAFC;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-hairline-strong: rgba(255, 255, 255, 0.14);
+  --color-info: #14B8A6;
+  --color-muted: #1E293B;
+  --color-muted-fg: #94A3B8;
+  --fc-addon-border: rgba(255, 255, 255, 0.16);
+  --fc-addon-from: #14343D;
+  --fc-addon-tile: rgba(15, 23, 42, 0.651);
+  --fc-addon-tile-border: rgba(255, 255, 255, 0.18);
+  --fc-addon-to: #23143D;
+  --fc-border: rgba(255, 255, 255, 0.12);
+  --fc-card: #111B2E;
+  --fc-chip: rgba(255, 255, 255, 0.07);
+  --fc-gate-key: #2DD4BF;
+  --fc-hud-cta-bg: #161F30;
+  --fc-hud-cta-border: rgba(255, 255, 255, 0.12);
+  --fc-input: #111B2E;
+  --fc-notch: #111B2E;
+  --fc-page: #0B1220;
+  --fc-pass-fill: rgba(15, 23, 42, 0.72);
+  --fc-perforation: rgba(255, 255, 255, 0.12);
+  --fc-price: #2DD4BF;
+  --fc-route-row: #111B2E;
+  --fc-screen: #2DD4BF;
+  --fc-seat-free-fill: #111B2E;
+  --fc-seat-taken-fill: rgba(255, 255, 255, 0.18);
+  --fc-success-text: #8AEFAF;
+  --fc-teal-glow: rgba(45, 212, 191, 0.35);
+  --fc-text: #F8FAFC;
+  --fc-text-muted: #94A3B8;
+  --glass-1-bg: rgba(22, 31, 48, 0.62);
+  --glass-1-border: rgba(255, 255, 255, 0.08);
+  --glass-2-bg: rgba(15, 23, 42, 0.68);
+  --glass-2-border: rgba(255, 255, 255, 0.12);
+  --glass-3-bg: rgba(15, 35, 45, 0.80);
+  --glass-3-border: rgba(20, 184, 166, 0.30);
+  --glow-info: 0 0 18px rgba(20, 184, 166, 0.40);
+  --hud-bg: rgba(15, 23, 42, 0.70);
+  --hud-border: rgba(255, 255, 255, 0.12);
+  --hud-chip-active: rgba(255, 255, 255, 0.22);
+  --hud-icon: #FFFFFF;
+  --hud-muted: #94A3B8;
+  --hud-ok: #86EFAC;
+  --hud-seat: rgba(255, 255, 255, 0.35);
+  --hud-seat-hover: rgba(255, 255, 255, 0.85);
+  --hud-seat-sold: rgba(255, 255, 255, 0.12);
+  --hud-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3), 0 12px 32px rgba(0, 0, 0, 0.4);
+  --hud-surface: rgba(15, 23, 42, 0.70);
+  --hud-text: #F8FAFC;
+  --hud-track: rgba(255, 255, 255, 0.149);
+  --scrim: rgba(2, 6, 13, 0.7);
+  --shadow-1: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --color-surface: initial;
+}
+
+html[data-theme="light"] body.cinema-landing {
+  --lg-fill: rgba(15, 23, 42, 0.65);
+  --lg-fill-hover: rgba(30, 41, 59, 0.74);
+  --lg-fill-strong: rgba(15, 23, 42, 0.82);
+  --lg-fill-active: rgba(0, 104, 117, 0.62);
+  --lg-border: rgba(255, 255, 255, 0.12);
+  --lg-lift-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.48);
+  --lg-pill-fill: rgba(30, 41, 59, 0.75);
+  --lg-rim: initial;
+  --lg-rim-flat: initial;
+  --lg-inset: initial;
+  --lg-shadow: initial;
+  --lg-text: initial;
+  --lg-text-muted: initial;
+  --lg-scrim: initial;
+  background: var(--color-background);
+}
+
+/* Komponen global yang warna terangnya ditulis langsung (bukan lewat token): nilai gelapnya dipasang ulang.
+   Nilai = hasil hitung (computed) versi gelap, termasuk hover. */
+html[data-theme="light"] body.cinema-landing .brand-logo__name,
+html[data-theme="light"] body.cinema-landing .brand-logo__tld {
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] body.cinema-landing :is(.nav-auth-btn, .nav-cart-btn) {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #F8FAFC;
+}
+
+html[data-theme="light"] body.cinema-landing .nav-profile-btn {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
+}
+
+html[data-theme="light"] body.cinema-landing .btn:not(.btn--primary):not(.btn--teal-primary):not(.liquid-glass-btn-primary):hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="light"] body.cinema-landing .nav-profile-btn:not(.btn--primary):not(.btn--teal-primary):not(.liquid-glass-btn-primary):hover {
+  border-color: #14B8A6;
+}
+
+html[data-theme="light"] body.cinema-landing :is(.nav-auth-btn, .nav-cart-btn, .nav-profile-btn):hover {
+  color: #2DD4BF;
+}
+
+html[data-theme="light"] body.cinema-landing .nav-auth-btn--register:hover {
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] body.cinema-landing .btn.liquid-glass-btn-primary {
+  background: linear-gradient(180deg, #14B8A6 0%, #0891B2 52%, #0F7A83 100%);
+}
+
+html[data-theme="light"] body.cinema-landing .auth-sheet {
+  background: rgba(22, 31, 48, 0.88);
+}
+
+html[data-theme="light"] body.cinema-landing .auth-sheet.liquid-glass-modal {
+  background: var(--lg-fill-strong);
+}
+
+html[data-theme="light"] body.cinema-landing .auth-modal__sso {
+  border-color: rgba(234, 179, 8, 0.35);
+  background: rgba(234, 179, 8, 0.12);
+  color: #FACC15;
+}
+
+html[data-theme="light"] body.cinema-landing .auth-modal__sso:hover {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(234, 179, 8, 0.2);
+  color: #FACC15;
+}
+
+body.cinema-landing .ai-widget,
+body.cinema-landing .ai-fab {
+  display: none !important;
+}
+
+html[data-theme="light"] body.cinema-landing .ai-fab {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 12px 28px rgba(0, 0, 0, 0.32);
+}
+
+html[data-theme="light"] body.cinema-landing .ai-fab:is(:hover, [aria-expanded="true"]) {
+  border-color: #0D9488;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 0 0 3px rgba(13, 148, 136, 0.22), 0 0 24px rgba(13, 148, 136, 0.55);
+}
+
+/* Komponen yang versi gelapnya memakai html.dark (kelas dari theme.js): aturan gelapnya dicerminkan. */
+html[data-theme="light"] body.cinema-landing .auth-lock-badge {
+  color: #2DD4BF;
+}
+
+html[data-theme="light"] body.cinema-landing :is(.auth-member-avatar, .focus-user-pill__avatar) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="light"] body.cinema-landing .focus-user-pill {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+  color: #F8FAFC;
+}
+
+html[data-theme="light"] body.cinema-landing .focus-user-pill:is(:hover, :active, [aria-expanded="true"], .is-open) {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+html[data-theme="light"] body.cinema-landing .focus-user-pill:focus-visible {
+  outline-color: rgba(255, 255, 255, 0.35);
+  box-shadow: none;
+}
+
+html[data-theme="light"] body.cinema-landing .focus-user-pill__chevron {
+  color: #94A3B8;
+}
+
+html[data-theme="light"] body.cinema-landing .profile-popover.liquid-glass-modal {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(24, 26, 32, 0.96);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.30);
+  color: #F8FAFC;
+}
+
+html[data-theme="light"] body.cinema-landing .profile-popover__ui-badge {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #2DD4BF;
+}
+
+/* Tema dikunci gelap di sini, jadi tombol ganti tema disembunyikan (tetap ada di DOM). */
+body.cinema-landing .site-header .theme-toggle {
+  display: none;
+}

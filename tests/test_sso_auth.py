@@ -149,6 +149,96 @@ class TestSSOAuth(unittest.TestCase):
         self.assertEqual(fresh.post("/auth/login", json={"email": "a@gmail.com", "password": "password123"}).status_code, 200)
         self.assertEqual(fresh.post("/auth/login", json={"email": "nobody@gmail.com", "password": "password123"}).status_code, 401)
 
+    def test_17_sso_cas_real_db_persistence_onboarding_checkout_and_anti_idor(self):
+        import json
+
+        # 1. Guest sets onboarding preferences before SSO CAS login
+        movies_resp = self.client.get("/api/onboarding/movies?genres=Action,Sci-Fi&limit=24")
+        self.assertEqual(movies_resp.status_code, 200)
+        liked_ids = [m["id"] for m in (movies_resp.get_json().get("movies") or [])[:3]]
+        pref_resp = self.client.post(
+            "/api/onboarding/preferences",
+            json={
+                "age": 20,
+                "city": "BANDUNG",
+                "favorite_genres": ["Action", "Sci-Fi"],
+                "liked_movie_ids": liked_ids,
+            },
+        )
+        self.assertEqual(pref_resp.status_code, 200)
+
+        # 2. Real CAS 2.0 SSO UI login
+        login_via_sso(self.client, "evans.kano", next_path="/home")
+
+        # 3. Verify real DB user record + migrated onboarding preferences
+        with self.auth._get_connection() as conn:
+            row = conn.execute(
+                "SELECT id, email, full_name, is_ui_student FROM users WHERE LOWER(email) = ?",
+                ("evans.kano@ui.ac.id",),
+            ).fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row["full_name"], "Evans Kano")
+            self.assertTrue(bool(row["is_ui_student"]))
+            sso_uid = int(row["id"])
+
+            pref_row = conn.execute("SELECT city FROM user_preferences WHERE user_id = ?", (sso_uid,)).fetchone()
+            self.assertIsNotNone(pref_row)
+            self.assertEqual(pref_row["city"], "BANDUNG")
+
+        # 4. Verify session persists across pages
+        for path in ("/home", "/profile", "/pesanan"):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("Evans Kano", r.get_data(as_text=True))
+
+        # 5. Add seat to cart & checkout with server-side 15% SSO UI discount
+        cart_resp = self.client.post(
+            "/visualizer/api/cart",
+            json={"venue_id": "xxi-regular", "seat_id": "F8", "body_height_cm": 170},
+        )
+        self.assertIn(cart_resp.status_code, (200, 201))
+
+        pay_payload = {"method": "qris"}
+        pend_resp = self.client.post("/checkout/pending", json=pay_payload)
+        self.assertEqual(pend_resp.status_code, 200, pend_resp.get_data(as_text=True))
+        order_code = pend_resp.get_json()["order"]["code"]
+
+        pay_resp = self.client.post("/checkout/pay", data=pay_payload, follow_redirects=False)
+        self.assertEqual(pay_resp.status_code, 302)
+        self.assertIn("/checkout/ticket", pay_resp.headers["Location"])
+
+        with self.auth._get_connection() as conn:
+            order_row = conn.execute(
+                "SELECT code, owner_key, totals_json, status FROM orders WHERE code = ?",
+                (order_code,),
+            ).fetchone()
+            self.assertIsNotNone(order_row)
+            self.assertEqual(order_row["owner_key"], "user:evans.kano@ui.ac.id")
+            totals = json.loads(order_row["totals_json"])
+            # Cinema seat Rp 50.000 + admin Rp 3.000 - 15% SSO UI discount (Rp 7.500) = Rp 45.500
+            self.assertEqual(int(totals["total"]), 45500)
+            self.assertEqual(order_row["status"], "PAID")
+
+            sold_row = conn.execute("SELECT seat_id FROM sold_seats WHERE order_code = ?", (order_code,)).fetchone()
+            self.assertIsNotNone(sold_row)
+
+        pesanan_html = self.client.get("/pesanan").get_data(as_text=True)
+        self.assertIn(order_code, pesanan_html)
+
+        # 6. Anti-IDOR: another user cannot cancel (HTTP 403) or view this SSO UI order's e-ticket
+        other_client = self.app.test_client()
+        other_client.post(
+            "/auth/register",
+            json={"email": "other.user@example.com", "password": "password123", "full_name": "Other User"},
+        )
+        idor_cancel = other_client.post(
+            "/checkout/cancel",
+            json={"order_code": order_code, "action": "cancel_order"},
+        )
+        self.assertEqual(idor_cancel.status_code, 403)
+        idor_ticket = other_client.get(f"/checkout/ticket?code={order_code}", follow_redirects=False)
+        self.assertIn(idor_ticket.status_code, (302, 403, 404))
+
 
 if __name__ == "__main__":
     unittest.main()

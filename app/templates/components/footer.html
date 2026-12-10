@@ -68,7 +68,7 @@
         <h3>Saluran Pembayaran Resmi</h3>
         <ul class="payment-logo-grid" aria-label="Logo saluran pembayaran resmi">
           {% for code, name in pay_logos %}
-          {% set logo_src = asset_url("payment_logos/" ~ code ~ ".png") %}
+          {% set logo_src = url_for('static', filename='images/payment_logos/' ~ code ~ '.png') %}
           <li class="payment-logo-tile pay-logo-chip" title="{{ name }}">
             {% if logo_src %}
             <img src="{{ logo_src }}" alt="{{ name }}" loading="lazy" width="56" height="24">

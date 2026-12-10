@@ -1188,10 +1188,10 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .stepper__item.is-done 
   }
 
   .header-actions .theme-toggle {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
     padding: 0;
     border-radius: 9999px;
   }
@@ -1201,7 +1201,7 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .stepper__item.is-done 
   }
 
   .nav-auth-btn {
-    min-height: 34px;
+    min-height: 38px;
     padding: 0 9px;
     font-size: 0.76rem;
   }
@@ -1211,8 +1211,8 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .stepper__item.is-done 
   }
 
   .nav-profile-btn {
-    min-height: 34px;
-    width: 34px;
+    min-height: 38px;
+    width: 38px;
     padding: 0;
     justify-content: center;
   }
@@ -1222,25 +1222,34 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .stepper__item.is-done 
   }
 
   .nav-cart-btn {
-    min-height: 34px;
-    height: 34px;
+    min-height: 38px;
+    height: 38px;
     padding: 0 9px;
   }
 
   .nav-location-wrap {
+    display: inline-flex;
     order: 3;
+    flex: 0 0 auto;
     min-width: 0;
-    max-width: 100%;
+    max-width: 52%;
   }
 
   .nav-location {
     display: inline-flex;
-    height: 36px;
-    max-width: min(100%, 200px);
-    padding: 0 10px;
-    gap: 5px;
+    height: 38px;
+    max-width: 100%;
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 0.7rem;
     overflow: hidden;
     flex: 0 1 auto;
+  }
+
+  .nav-location__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nav-location select {
@@ -1255,14 +1264,19 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .stepper__item.is-done 
 
   .nav-search-wrap {
     order: 4;
-    flex: 1 0 100%;
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: 140px;
   }
 
   .nav-search {
     width: 100%;
     max-width: 100%;
     min-width: 0;
+    height: 38px;
+  }
+
+  .nav-search input {
+    font-size: 16px;
   }
 }
 

@@ -55,6 +55,17 @@ html[data-theme="light"] .ai-msg--bot::before,
 html[data-theme="light"] .ai-card:hover b { color: #006875; }
 html[data-theme="light"] .ai-card__info > em { color: #006875; background: rgba(0,104,117,.12); }
 html[data-theme="light"] .ai-iconbtn { border: 1px solid rgba(15,23,42,.12); }
-@media (max-width: 480px) { .ai-widget { right: 16px; bottom: 16px; } .ai-fab { width: 48px; height: 48px; padding: 0; } .ai-fab__logo { width: 24px; height: 24px; } }
+@media (max-width: 480px) { .ai-fab { width: 46px; height: 46px; padding: 0; } .ai-fab__logo { width: 23px; height: 23px; } }
+@media (max-width: 767px) {
+  .ai-widget { right: 12px; bottom: 16px; z-index: 1070; }
+  .ai-panel { width: calc(100vw - 24px); max-width: 380px; height: min(490px, calc(100dvh - 150px)); max-height: calc(100dvh - 136px); }
+  .ai-iconbtn { width: 40px; height: 40px; }
+  .ai-send { width: 40px; height: 40px; }
+  .ai-input input { font-size: 16px; }
+  body[data-step="visualizer"] .ai-widget { bottom: 98px; }
+  body.onboarding-page:has(#ob-dock-wrap:not([hidden])) .ai-widget { display: none !important; }
+  body.is-theater-open .ai-widget,
+  body.is-wayfinding-mode .ai-widget { display: none !important; }
+}
 @media (max-height: 480px) { .ai-fab { width: 44px; height: 44px; padding: 0; } .ai-fab__logo { width: 22px; height: 22px; } }
 @media (prefers-reduced-motion: reduce) { .ai-typing i { animation: none; } }
