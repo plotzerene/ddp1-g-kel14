@@ -38,7 +38,7 @@
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme-light.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css', v=static_v('css/auth.css')) }}">
   {% block head_extra %}{% endblock %}
   {# Liquid Glass dimuat terakhir: kelas utilitasnya menang atas gaya komponen halaman. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/liquid_glass.css') }}">

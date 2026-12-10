@@ -135,6 +135,10 @@ class ThemeToggleTests(unittest.TestCase):
         self.assertIn('html[data-theme="light"] .ai-msg--bot::before', assistant)
         self.assertIn('html[data-theme="light"] .auth-feedback', auth)
         self.assertIn('html[data-theme="dark"] .profile-popover__item--danger', auth)
+        for token in (".auth-oauth-btn {", ".auth-oauth-btn--block {", ".auth-oauth-svg {"):
+            self.assertIn(token, auth)
+        intro_css = (ROOT / "app/static/css/intro.css").read_text(encoding="utf-8")
+        self.assertIn(".intro__oauth-svg {", intro_css)
 
     def test_instant_theme_snap_preserves_moon_animation(self):
         script = (ROOT / "app/static/js/theme.js").read_text(encoding="utf-8")
