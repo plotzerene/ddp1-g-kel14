@@ -57,6 +57,7 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
     session["npm"] = npm
     session["is_ui_student"] = is_ui_student
     session["user"] = user_dict
+    session.permanent = True
 
 
 @auth_bp.route("/register", methods=["POST"])
@@ -178,6 +179,11 @@ def validate_otp():
     user = am.verify_sso_ui(email)
     _set_session_user(user.user_id, user.email, user.name, is_ui_student=True)
     session["sso_authenticated"] = True
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
 
     return jsonify({
         "status": "success",
@@ -199,7 +205,7 @@ def validate_otp():
 def sso_generic_route():
     data = request.get_json(silent=True) or request.form or request.args or {}
 
-    raw_user = str(data.get("email") or data.get("username") or data.get("user") or "mahasiswa@ui.ac.id").strip()
+    raw_user = str(data.get("email") or data.get("username") or data.get("user") or "evans.kano@ui.ac.id").strip()
     npm = str(data.get("npm") or "2306123456").strip()
 
     if raw_user.isdigit():
@@ -208,15 +214,20 @@ def sso_generic_route():
     else:
         email = raw_user if "@" in raw_user else f"{raw_user}@ui.ac.id"
 
-    base_name = str(data.get("name") or data.get("full_name") or "Mahasiswa UI").strip()
-    if base_name in ("Mahasiswa", "User"):
-        base_name = "Mahasiswa UI"
+    base_name = str(data.get("name") or data.get("full_name") or "Evans Kano").strip()
+    if base_name in ("Mahasiswa", "User", "Mahasiswa UI"):
+        base_name = "Evans Kano"
 
     am = get_auth_manager()
     user = am.upsert_sso_user(email=email, name=base_name, npm=npm)
 
     _set_session_user(user.user_id, user.email, user.name, is_ui_student=True, npm=npm)
     session["sso_authenticated"] = True
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
 
     is_browser_nav = (
         request.headers.get("Sec-Fetch-Mode") == "navigate"
@@ -228,7 +239,8 @@ def sso_generic_route():
     )
 
     if is_browser_nav:
-        next_page = request.args.get("next") or url_for("landing.index")
+        raw_next = str(request.args.get("next") or "").strip()
+        next_page = raw_next if (raw_next.startswith("/") and not raw_next.startswith("//")) else url_for("landing.index")
         return redirect(next_page)
 
     return jsonify({

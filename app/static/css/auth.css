@@ -375,41 +375,7 @@ html.dark:not([data-theme="light"]) .auth-modal__sso:hover {
   gap: var(--space-2);
 }
 
-.auth-oauth-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-hairline-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-background);
-  color: var(--color-foreground);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.auth-oauth-btn--block {
-  display: flex;
-  width: 100%;
-  min-height: 46px;
-}
-
 .auth-modal__sso > .auth-sso-logo {
-  flex: none;
-}
-
-.auth-oauth-btn:hover {
-  border-color: var(--color-info);
-}
-
-.auth-oauth-svg {
-  width: 18px;
-  height: 18px;
   flex: none;
 }
 
@@ -507,7 +473,6 @@ html.dark .auth-lock-badge {
 
 .auth-modal__close:focus-visible,
 .auth-modal__sso:focus-visible,
-.auth-oauth-btn:focus-visible,
 .auth-btn-primary:focus-visible,
 .auth-entry:focus-visible {
   outline: 2px solid rgba(15, 23, 42, 0.38);
@@ -516,17 +481,14 @@ html.dark .auth-lock-badge {
 
 html[data-theme="dark"] .auth-modal__close:focus-visible,
 html[data-theme="dark"] .auth-modal__sso:focus-visible,
-html[data-theme="dark"] .auth-oauth-btn:focus-visible,
 html[data-theme="dark"] .auth-btn-primary:focus-visible,
 html[data-theme="dark"] .auth-entry:focus-visible,
 html.dark .auth-modal__close:focus-visible,
 html.dark .auth-modal__sso:focus-visible,
-html.dark .auth-oauth-btn:focus-visible,
 html.dark .auth-btn-primary:focus-visible,
 html.dark .auth-entry:focus-visible,
 body.cinema-landing .auth-modal__close:focus-visible,
 body.cinema-landing .auth-modal__sso:focus-visible,
-body.cinema-landing .auth-oauth-btn:focus-visible,
 body.cinema-landing .auth-btn-primary:focus-visible,
 body.cinema-landing .auth-entry:focus-visible {
   outline: 2px solid rgba(248, 250, 252, 0.55);

@@ -383,41 +383,6 @@
       return;
     }
 
-    var oauthBtn = event.target.closest("[data-oauth-provider]");
-    if (oauthBtn) {
-      event.preventDefault();
-      var provider = oauthBtn.getAttribute("data-oauth-provider") || "Google";
-      var pending = readPending();
-      var res = await postJson("/auth/oauth", {
-        provider: provider,
-        next: (pending && pending.nextUrl) || (oauthBtn.closest("#intro-gate") ? "/home" : "")
-      });
-      if (!res.ok) {
-        showFeedback((res.data && res.data.error) || "Gagal masuk dengan " + provider + ".", true);
-        return;
-      }
-      if (oauthBtn.closest("#intro-gate")) {
-        setDatasetUser(res.data.user);
-        syncAuthIndicators();
-        var gateFeedback = document.getElementById("intro-gate-feedback");
-        if (gateFeedback) {
-          gateFeedback.textContent = "Masuk dengan " + provider + " berhasil. Mengalihkan...";
-          gateFeedback.hidden = false;
-        }
-        window.setTimeout(function () {
-          if (window.TitiketTransition && typeof window.TitiketTransition.fadeOutAndGo === "function") {
-            window.TitiketTransition.fadeOutAndGo("/home");
-          } else {
-            window.location.href = "/home";
-          }
-        }, 420);
-        return;
-      }
-      showFeedback("Berhasil masuk dengan " + provider + ".");
-      await finalizeAuthenticated(res.data.user, "");
-      return;
-    }
-
     var profileBtn = event.target.closest("[data-profile-toggle]");
     var popoverMenu = document.getElementById("profile-popover-menu");
     if (profileBtn && popoverMenu) {

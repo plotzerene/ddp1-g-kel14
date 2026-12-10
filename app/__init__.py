@@ -65,10 +65,14 @@ def create_app(config: dict | None = None) -> Flask:
     @app.context_processor
     def inject_globals() -> dict:
         try:
-            service_url = f"{request.url_root.rstrip('/')}/auth/callback/ui"
-            sso_ui_login_url = f"{SSO_UI_CAS_LOGIN}?service={quote(service_url, safe='')}"
+            current_path = request.full_path.rstrip("?") if request.path else "/home"
+            if current_path.startswith(("/auth/", "/intro")) or current_path == "/":
+                next_target = "/home"
+            else:
+                next_target = current_path
+            sso_ui_login_url = f"/auth/sso/login?next={quote(next_target, safe='/?=&')}"
         except RuntimeError:
-            sso_ui_login_url = SSO_UI_CAS_LOGIN
+            sso_ui_login_url = "/auth/sso/login?next=/home"
         user = current_user()
         user_city = None
         user_has_prefs = False

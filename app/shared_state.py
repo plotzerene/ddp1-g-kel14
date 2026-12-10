@@ -823,23 +823,23 @@ OFFICIAL_MERCH_MAP: dict[str, dict[str, Any]] = {m["item_id"]: m for m in OFFICI
 DEFAULT_ADDRESSES: tuple[dict[str, Any], ...] = (
     {
         "id": "addr-depok",
-        "tag": "Kos",
-        "label": "Kosan Kukusan Depok (Utama)",
+        "tag": "Kampus",
+        "label": "Kampus Universitas Indonesia, Depok (Utama)",
         "recipient": "Evans Kano",
         "phone": "+62 812 3456 7890",
-        "street": "Jalan Raya Kukusan No. 29, Beji, Depok",
+        "street": "Kampus Universitas Indonesia, Depok, Jawa Barat 16424",
         "city": "Kota Depok, Jawa Barat - 16424",
-        "coords": "-6.3689, 106.8317",
+        "coords": "-6.3646, 106.8287",
     },
     {
-        "id": "addr-palopo",
-        "tag": "Rumah",
-        "label": "Rumah Palopo",
+        "id": "addr-fasilkom",
+        "tag": "Fakultas",
+        "label": "Fasilkom Universitas Indonesia, Depok",
         "recipient": "Evans Kano",
         "phone": "+62 812 3456 7890",
-        "street": "Jl. Sultan Hasanuddin No. 12, Palopo",
-        "city": "Kota Palopo, Sulawesi Selatan - 91921",
-        "coords": "-2.9945, 120.1947",
+        "street": "Gedung Fasilkom UI, Kampus Universitas Indonesia, Depok",
+        "city": "Kota Depok, Jawa Barat - 16424",
+        "coords": "-6.3646, 106.8287",
     },
 )
 

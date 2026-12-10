@@ -93,6 +93,7 @@ PAYMENT_GROUPS: list[dict] = [
 CINEMA_ADMIN_FEE = 3_000        # per tiket bioskop
 CONCERT_TAX_RATE = 0.15         # pajak pemerintah (tertulis di peta kategori resmi)
 CONCERT_FEE_RATE = 0.05         # convenience fee
+SSO_DISCOUNT_RATE = 0.15        # diskon mahasiswa UI terverifikasi SSO UI
 
 
 def _reprice_cart_items(items: list[CartItem]) -> list[CartItem]:
@@ -159,7 +160,12 @@ def _reprice_merch(merch_items: list[dict]) -> list[dict]:
     return repriced
 
 
-def compute_totals(items: list[CartItem], addons: list[dict] | None = None) -> dict:
+def compute_totals(
+    items: list[CartItem],
+    addons: list[dict] | None = None,
+    *,
+    is_ui_student: bool = False,
+) -> dict:
     """Subtotal + biaya: bioskop kena biaya admin tetap, konser kena pajak 15% + fee 5% + add-on venue."""
     subtotal = sum(item.price for item in items)
     concert = sum(item.price for item in items if _is_concert(item))
@@ -168,13 +174,15 @@ def compute_totals(items: list[CartItem], addons: list[dict] | None = None) -> d
     convenience = round(concert * CONCERT_FEE_RATE)
     admin = cinema_count * CINEMA_ADMIN_FEE
     addon_subtotal = sum(int(a.get("line_total", 0)) for a in (addons or []))
+    sso_discount = round(subtotal * SSO_DISCOUNT_RATE) if is_ui_student else 0
     return {
         "subtotal": subtotal,
         "tax": tax,
         "convenience": convenience,
         "admin": admin,
         "addon_subtotal": addon_subtotal,
-        "total": subtotal + tax + convenience + admin + addon_subtotal,
+        "sso_discount": sso_discount,
+        "total": max(0, subtotal + tax + convenience + admin + addon_subtotal - sso_discount),
     }
 
 
@@ -641,10 +649,12 @@ def create_pending():
             ), 409
     now_ts = time.time()
     expires_ts = float(existing["expires_ts"]) if existing else now_ts + 900.0
+    active_user = current_user() or {}
+    is_ui = bool(active_user.get("is_ui_student") or session.get("is_ui_student"))
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=is_ui)
     )
     order = {
         "code": code,
@@ -817,10 +827,12 @@ def pay():
     session.pop(PENDING_CODE_KEY, None)
     paid_at = datetime.now().strftime("%d %b %Y · %H.%M WIB")
     channel = _channel_meta(values["method"])
+    active_user = current_user() or {}
+    is_ui = bool(active_user.get("is_ui_student") or session.get("is_ui_student"))
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=is_ui)
     )
     order = {
         "code": order_code,

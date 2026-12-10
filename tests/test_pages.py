@@ -340,10 +340,11 @@ class PagesTests(unittest.TestCase):
 
         for path in ("/", "/home", "/intro", "/cart"):
             page_html = self.get_text(path)
-            self.assertIn("https://sso.ui.ac.id/cas2/login?service=", page_html)
+            self.assertIn("/auth/sso/login?next=", page_html)
             self.assertNotIn('data-auth-view="sso"', page_html)
             self.assertNotIn('id="auth-sso-user"', page_html)
             self.assertNotIn('id="auth-sso-pass"', page_html)
+            self.assertNotIn('data-oauth-provider="Google"', page_html)
 
         landing_js = (ROOT / "app/static/js/landing.js").read_text(encoding="utf-8")
         for token in ("currentTime = 0", "pause()", "Escape", "cancel"):
@@ -512,20 +513,19 @@ class PagesTests(unittest.TestCase):
         self.assertIn("Mulai Pengalaman Menontonmu", gate_slice)
         self.assertIn("Pilih metode autentikasi untuk melanjutkan:", gate_slice)
 
-        # Strict button order in Masuk group: SSO UI -> Google -> Email.
+        # Strict button order in Masuk group: SSO UI -> Email (Google login removed).
         sso_idx = gate_slice.find("Masuk dengan SSO UI")
-        google_idx = gate_slice.find("Masuk dengan Google")
         email_idx = gate_slice.find("Masuk dengan Email")
         reg_idx = gate_slice.find("Daftar Akun Baru")
         guest_idx = gate_slice.find("Lanjut Jelajah sebagai Tamu")
         self.assertGreater(sso_idx, -1)
-        self.assertGreater(google_idx, sso_idx)
-        self.assertGreater(email_idx, google_idx)
+        self.assertGreater(email_idx, sso_idx)
         self.assertGreater(reg_idx, email_idx)
         self.assertGreater(guest_idx, reg_idx)
 
         self.assertIn("Diskon 15%", gate_slice)
-        self.assertIn('data-oauth-provider="Google"', gate_slice)
+        self.assertNotIn("Masuk dengan Google", gate_slice)
+        self.assertNotIn('data-oauth-provider="Google"', gate_slice)
         self.assertIn('data-auth-open="login"', gate_slice)
         self.assertIn('data-auth-open="register"', gate_slice)
         self.assertNotIn("Mendapatkan promo &amp; poin reservasi", intro_html)
@@ -640,11 +640,11 @@ class PagesTests(unittest.TestCase):
 
             reg_view = html.split('data-auth-view="register"', 1)[1].split('data-auth-view="forgot"', 1)[0]
             sso_pos = reg_view.find("Daftar dengan SSO UI")
-            google_pos = reg_view.find("Daftar Cepat dengan Google")
             form_pos = reg_view.find('name="full_name"')
             self.assertGreater(sso_pos, -1)
-            self.assertGreater(google_pos, sso_pos)
-            self.assertGreater(form_pos, google_pos)
+            self.assertNotIn("Daftar Cepat dengan Google", reg_view)
+            self.assertNotIn('data-oauth-provider="Google"', reg_view)
+            self.assertGreater(form_pos, sso_pos)
 
     def test_curved_screen_generalized_concerts_and_top_parallax(self):
         # 1. Fullscreen Parallax Entrance sits at dedicated root '/' & catalog lives cleanly at '/home'.
@@ -695,8 +695,7 @@ class PagesTests(unittest.TestCase):
         self.assertIn('id="i-hourglass-empty"', icons_html)
         auth_js = (ROOT / "app/static/js/auth_modal.js").read_text(encoding="utf-8")
         self.assertIn("#i-hourglass-empty", auth_js)
-        self.assertIn('oauthBtn.closest("#intro-gate") ? "/home" : ""', auth_js)
-        self.assertIn('window.location.href = "/home"', auth_js)
+        self.assertNotIn("/auth/oauth", auth_js)
 
     def test_promo_page_and_navigation_links(self):
         promo_html = self.get_text("/promo")

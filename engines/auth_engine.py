@@ -112,17 +112,17 @@ class AuthManager:
             db.commit()
         return True
 
-    def upsert_sso_user(self, email: str, name: str = "Mahasiswa UI", npm: Optional[str] = None) -> User:
+    def upsert_sso_user(self, email: str, name: str = "Evans Kano", npm: Optional[str] = None) -> User:
         clean_email = email.strip().lower()
         clean_name = (name or "").strip() or (
-            "Mahasiswa UI" if clean_email.endswith("@ui.ac.id") else clean_email.split("@")[0].title()
+            "Evans Kano" if clean_email.endswith("@ui.ac.id") else clean_email.split("@")[0].title()
         )
         with self._db() as db:
             row = db.fetchone("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
             ui_val = True if db.dialect == "postgres" else 1
             if row:
                 u_name = str(row.get("full_name") or "")
-                target_name = clean_name if (not u_name or u_name.strip() in ("Mahasiswa", "User")) else u_name
+                target_name = clean_name if (not u_name or u_name.strip() in ("Mahasiswa", "User", "Mahasiswa UI")) else u_name
                 db.execute(
                     "UPDATE users SET full_name = ?, npm = COALESCE(?, npm), is_ui_student = ? WHERE id = ?",
                     (target_name, npm, ui_val, int(row["id"])),
