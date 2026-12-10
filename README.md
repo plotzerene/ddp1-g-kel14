@@ -1,6 +1,12 @@
 <div align="center">
 
-<h1>titiket.com</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/logo-light.png" />
+  <img src="docs/media/logo-light.png" alt="titiket.com" width="300" />
+</picture>
+
+<br /><br />
 
 <p>Aplikasi web pemesanan tiket Cinema XXI dan konser Stadion Utama GBK dengan simulasi sudut pandang kursi 3D, rekomendasi film personal, dan proteksi transaksi server-side.</p>
 
