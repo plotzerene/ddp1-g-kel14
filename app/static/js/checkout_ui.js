@@ -25,6 +25,14 @@
   var instCodeBox = document.getElementById('inst-code-box');
   var instCodeVal = document.getElementById('inst-code-value');
   var instQrisBox = document.getElementById('inst-qris-box');
+  var instQrisPreview = document.getElementById('inst-qris-preview');
+  var instQrisMerchant = document.getElementById('inst-qris-merchant');
+  var instQrisNmid = document.getElementById('inst-qris-nmid');
+  var instQrisAmount = document.getElementById('inst-qris-amount');
+  var instQrisCopyBtn = document.getElementById('copy-qris-btn');
+  var instQrisCopyLabel = document.getElementById('copy-qris-label');
+  var instQrisCopyToast = document.getElementById('qris-copy-toast');
+  var instQrisDownload = document.getElementById('inst-qris-download');
   var instEwalletBox = document.getElementById('inst-ewallet-box');
   var instDeeplinkBtn = document.getElementById('inst-deeplink-btn');
   var instGuide = document.getElementById('inst-guide-text');
@@ -99,17 +107,11 @@
 
   function applySsoState() {
     if (!grandTotalEl) return;
-    var baseSubtotal = Number(grandTotalEl.dataset.subtotal || 0);
-    var baseTotal = Number(grandTotalEl.dataset.total || 0);
-    var rate = Number(grandTotalEl.dataset.ssoRate || 0.15);
-    var verified = false;
-    try {
-      verified = window.localStorage.getItem('titiket-sso-ui') === 'verified'
-        || (document.body && document.body.dataset.userUi === '1');
-    } catch (_) {}
-
-    var discount = verified ? Math.round(baseSubtotal * rate) : 0;
-    currentFinalTotal = Math.max(0, baseTotal - discount);
+    // Percayai hanya status terverifikasi dan nominal hasil perhitungan server (bukan localStorage).
+    var verified = Boolean(document.body && document.body.dataset.userUi === '1');
+    var serverDiscount = Math.max(0, Number(grandTotalEl.dataset.discount || 0));
+    var serverTotal = Math.max(0, Number(grandTotalEl.dataset.total || 0));
+    currentFinalTotal = serverTotal;
 
     if (ssoBox) ssoBox.classList.toggle('is-verified', verified);
     if (ssoStatus) {
@@ -118,11 +120,18 @@
         : 'Masuk dengan akun SSO UI untuk menikmati potongan 15% harga dasar tiket.';
     }
     if (ssoActionBtn) ssoActionBtn.hidden = verified;
-    if (discountRow) discountRow.hidden = !verified;
-    if (discountAmountEl) discountAmountEl.textContent = '- ' + formatRupiah(discount);
+    if (discountRow) discountRow.hidden = !(verified && serverDiscount > 0);
+    if (discountAmountEl) discountAmountEl.textContent = '- ' + formatRupiah(serverDiscount);
     grandTotalEl.textContent = formatRupiah(currentFinalTotal);
     var amountEl = document.getElementById('pay-btn-amount');
     if (amountEl) amountEl.textContent = formatRupiah(currentFinalTotal);
+    if (nameInput && document.body && document.body.dataset.userName) {
+      nameInput.value = document.body.dataset.userName;
+    }
+    if (emailInput && document.body && document.body.dataset.userEmail) {
+      emailInput.value = document.body.dataset.userEmail;
+    }
+    if (typeof syncAttendees === 'function') syncAttendees();
   }
 
   function renderAddonsUI(payload) {
@@ -210,6 +219,7 @@
 
     if (totals && grandTotalEl) {
       grandTotalEl.dataset.subtotal = String(totals.subtotal);
+      grandTotalEl.dataset.discount = String(totals.sso_discount || 0);
       grandTotalEl.dataset.total = String(totals.total);
       grandTotalEl.dataset.addonTotal = String(totals.addon_subtotal || 0);
       applySsoState();
@@ -405,6 +415,35 @@
     var isEwallet = kind === 'ewallet';
     var isCard = kind === 'card';
     if (instQrisBox) instQrisBox.hidden = !isQris;
+    if (isQris && order) {
+      var svgUrl = order.qris_svg_url || (order.code ? '/checkout/qris/' + encodeURIComponent(order.code) + '.svg' : '');
+      var pngUrl = order.qris_png_url || (order.code ? '/checkout/qris/' + encodeURIComponent(order.code) + '.png?download=1' : '');
+      if (instQrisPreview && svgUrl) {
+        var qrImg = document.createElement('img');
+        qrImg.src = svgUrl;
+        qrImg.width = 184;
+        qrImg.height = 184;
+        qrImg.alt = 'QR Code Pembayaran QRIS Dinamis';
+        instQrisPreview.textContent = '';
+        instQrisPreview.appendChild(qrImg);
+      }
+      if (instQrisMerchant && order.qris_merchant) {
+        instQrisMerchant.textContent = order.qris_merchant;
+      }
+      if (instQrisNmid && order.qris_nmid) {
+        instQrisNmid.textContent = 'NMID: ' + order.qris_nmid + (order.qris_city ? ' · ' + order.qris_city : '');
+      }
+      if (instQrisAmount && order.totals && typeof order.totals.total === 'number') {
+        instQrisAmount.textContent = formatRupiah(order.totals.total);
+      }
+      if (instQrisCopyBtn && order.qris_payload) {
+        instQrisCopyBtn.setAttribute('data-qris-payload', order.qris_payload);
+      }
+      if (instQrisDownload && pngUrl) {
+        instQrisDownload.href = pngUrl;
+        instQrisDownload.hidden = false;
+      }
+    }
     if (instEwalletBox) instEwalletBox.hidden = !isEwallet;
     if (instDeeplinkBtn && deeplink) {
       instDeeplinkBtn.href = deeplink;
@@ -424,6 +463,26 @@
         instGuide.textContent = 'Salin nomor Virtual Account ke menu transfer bank Anda sebelum menekan konfirmasi.';
       }
     }
+  }
+
+  if (instQrisCopyBtn) {
+    instQrisCopyBtn.addEventListener('click', function () {
+      var payload = instQrisCopyBtn.getAttribute('data-qris-payload') || '';
+      if (!payload) return;
+      var onDone = function () {
+        if (instQrisCopyLabel) instQrisCopyLabel.textContent = 'Payload Tersalin ✓';
+        if (instQrisCopyToast) instQrisCopyToast.hidden = false;
+        window.setTimeout(function () {
+          if (instQrisCopyLabel) instQrisCopyLabel.textContent = 'Salin Payload QRIS';
+          if (instQrisCopyToast) instQrisCopyToast.hidden = true;
+        }, 2200);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).then(onDone, onDone);
+      } else {
+        onDone();
+      }
+    });
   }
 
   function stopPaymentCountdown() {
@@ -522,6 +581,7 @@
         var key = input.getAttribute('data-attendee-field');
         var src = document.querySelector('[data-attendee="1"] [data-attendee-field="' + key + '"]');
         input.readOnly = on;
+        input.disabled = on;
         if (on && src) input.value = src.value;
       });
     });
@@ -534,8 +594,9 @@
       var n = Number(box.getAttribute('data-attendee'));
       if (n < 2) return;
       var nameEl = box.querySelector('[data-attendee-field="name"]');
-      var errEl = nameEl && nameEl.closest('.field').querySelector('.field__error');
-      var ok = nameEl && nameEl.value.trim().length >= 3;
+      if (!nameEl || nameEl.disabled) return;
+      var errEl = nameEl.closest('.field').querySelector('.field__error');
+      var ok = nameEl.value.trim().length >= 3;
       setFieldError(nameEl, errEl, ok ? '' : 'Nama Penonton ' + n + ' minimal 3 karakter.');
       if (!ok) { bad += 1; first = first || nameEl; }
     });
@@ -545,24 +606,15 @@
   function validateCheckoutForm() {
     var count = 0;
     var firstBad = null;
-    var emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-    var nameVal = nameInput ? nameInput.value.trim() : '';
-    if (nameVal.length < 3) {
-      setFieldError(nameInput, nameErrorEl, 'Nama minimal 3 karakter.');
-      count += 1;
-      firstBad = firstBad || nameInput;
-    } else {
-      setFieldError(nameInput, nameErrorEl, '');
-    }
-
-    var emailVal = emailInput ? emailInput.value.trim() : '';
-    if (!emailRe.test(emailVal)) {
-      setFieldError(emailInput, emailErrorEl, 'Format email belum benar, contoh: nama@email.com.');
-      count += 1;
-      firstBad = firstBad || emailInput;
-    } else {
-      setFieldError(emailInput, emailErrorEl, '');
+    if (boot.checkout_mode === 'merch' && !boot.has_shipping_address) {
+      if (formAlertEl && formAlertTextEl) {
+        formAlertTextEl.textContent = 'Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman.';
+        formAlertEl.hidden = false;
+      }
+      var addAddrBtn = document.getElementById('checkout-add-address-btn');
+      if (addAddrBtn && typeof addAddrBtn.focus === 'function') addAddrBtn.focus();
+      return null;
     }
 
     var extra = validateExtraAttendees();
@@ -592,10 +644,10 @@
 
   function enterInstructionStep(checkedRadio, pendingOrder, shouldScroll) {
     if (!instPanel || !checkedRadio) return;
-    paymentStep = 'instructing';
     if (pendingOrder && pendingOrder.code) activeOrderCode = pendingOrder.code;
     populateInstruction(checkedRadio, pendingOrder);
     instPanel.hidden = false;
+    paymentStep = 'instructing';
     setPaymentRadiosLocked(true, checkedRadio.value);
     var secs = pendingOrder && Number(pendingOrder.remaining_seconds) > 0
       ? Number(pendingOrder.remaining_seconds)
@@ -605,7 +657,7 @@
       paySubmitLabel.textContent = 'Saya sudah bayar, terbitkan e-tiket';
     }
     if (shouldScroll && typeof instPanel.scrollIntoView === 'function') {
-      instPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      instPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
 
@@ -697,12 +749,15 @@
 
       var payload = {
         mode: boot.checkout_mode || 'ticket',
-        name: nameInput ? nameInput.value.trim() : '',
-        email: emailInput ? emailInput.value.trim() : '',
         method: checked.value
       };
       document.querySelectorAll('[data-attendee-field]').forEach(function (input) {
-        if (input.name && input.name !== 'name' && input.name !== 'email') payload[input.name] = input.value.trim();
+        if (!input.disabled && input.name && input.name !== 'name' && input.name !== 'email') {
+          var val = input.value.trim();
+          if (val || input.name.indexOf('attendee_name_') === 0) {
+            payload[input.name] = val;
+          }
+        }
       });
       isSubmittingPending = true;
       setPayLoading(true);
@@ -720,6 +775,11 @@
           return;
         }
         enterInstructionStep(checked, res.data.order, true);
+      } catch (err) {
+        if (formAlertEl && formAlertTextEl) {
+          formAlertTextEl.textContent = 'Gagal terhubung ke server. Coba lagi.';
+          formAlertEl.hidden = false;
+        }
       } finally {
         isSubmittingPending = false;
         setPayLoading(false);

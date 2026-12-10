@@ -2812,12 +2812,12 @@ html body .viz .cta-bar.cta-bar--glass {
   z-index: var(--z-sticky);
   gap: 12px;
   padding: 16px 18px;
-  border: 1px solid var(--lg-border, rgba(255, 255, 255, 0.45));
+  border: 0;
   border-radius: 24px;
   background: var(--lg-fill, rgba(255, 255, 255, 0.65));
   -webkit-backdrop-filter: var(--lg-filter, blur(24px) saturate(190%));
   backdrop-filter: var(--lg-filter, blur(24px) saturate(190%));
-  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.6), 0 12px 32px -4px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--lg-inset), var(--lg-shadow);
   color: var(--lg-text, var(--color-foreground));
 }
 
@@ -3703,6 +3703,7 @@ html.is-theater-open .picker.picker--sheet {
 #cta-bar .cta-bar__util {
   min-height: 40px;
   padding-inline: 12px;
+  border-radius: 9999px;
   font-size: 13px;
   white-space: nowrap;
   justify-content: center;
@@ -4109,11 +4110,13 @@ html[data-theme="dark"] .theater-insight__grade { color: var(--score-border, #22
   color: var(--fc-text-muted);
 }
 
-/* Tombol Lanjut ke Checkout tetap bisa diklik saat belum ada kursi (JS menampilkan toast validasi) */
+/* Tombol Lanjut ke Checkout nonaktif & tidak dapat diklik sebelum pengguna memfinalisasi pilihan kursi */
 #btn-checkout[aria-disabled="true"] {
-  pointer-events: auto;
-  cursor: pointer;
-  opacity: 0.6;
+  pointer-events: none;
+  cursor: not-allowed;
+  opacity: 0.45;
+  filter: grayscale(0.25);
+  box-shadow: none;
 }
 
 

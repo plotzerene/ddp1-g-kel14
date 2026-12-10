@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,7 +19,15 @@ REGIONS = ("betawi", "batak", "dayak", "toraja", "maluku", "papua", "bali")
 class CinemaLandingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = create_app({"TESTING": True})
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.app = create_app({
+            "TESTING": True,
+            "DATABASE_PATH": os.path.join(cls._tmp.name, "cinema_landing.db"),
+        })
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
 
     def setUp(self):
         self.client = self.app.test_client()
@@ -31,6 +41,10 @@ class CinemaLandingTests(unittest.TestCase):
             response.close()
 
     def login(self):
+        self.client.post(
+            "/auth/register",
+            json={"email": "penguji@example.com", "password": "password123", "full_name": "Penguji"},
+        )
         resp = self.client.post("/auth/login", json={"email": "penguji@example.com", "password": "password123"})
         self.assertEqual(resp.status_code, 200)
 

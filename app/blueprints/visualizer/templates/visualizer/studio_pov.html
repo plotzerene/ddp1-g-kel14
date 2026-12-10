@@ -475,7 +475,7 @@
           <button class="btn btn--outline-neutral cta-bar__util" type="button" id="btn-clear">
             Hapus Pilihan
           </button>
-          <a class="btn btn--teal-primary liquid-glass-btn-primary" id="btn-checkout" href="{{ url_for('checkout.index') }}" aria-disabled="true">
+          <a class="btn btn--teal-primary is-disabled liquid-glass-btn-primary" id="btn-checkout" href="{{ url_for('checkout.index') }}" aria-disabled="true" tabindex="-1">
             <span id="btn-checkout-label">Lanjut ke Checkout</span>
             <span class="badge-count num liquid-glass-badge" id="checkout-count" hidden>0</span>
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"/></svg>

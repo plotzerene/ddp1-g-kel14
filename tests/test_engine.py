@@ -7,9 +7,12 @@ Jalankan dari folder proyek:
 from __future__ import annotations
 
 import math
+import os
+import tempfile
 import unittest
 
 from app import create_app
+from auth_helpers import login_as
 from app.blueprints.visualizer.engine.acoustics import (
     propagation_delay_ms, speed_of_sound, spreading_loss_db,
 )
@@ -263,7 +266,15 @@ class StadiumSceneTests(unittest.TestCase):
 class RouteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = create_app({"TESTING": True})
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.app = create_app({
+            "TESTING": True,
+            "DATABASE_PATH": os.path.join(cls._tmp.name, "engine_routes.db"),
+        })
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
 
     def setUp(self):
         self.client = self.app.test_client()
@@ -342,10 +353,7 @@ class RouteTests(unittest.TestCase):
         guest_pay = self.client.post("/checkout/pay", data={"method": "qris"})  # tanpa identitas pemesan
         self.assertEqual(guest_pay.status_code, 302)
         self.assertIn("auth=required", guest_pay.headers["Location"])
-        self.assertEqual(
-            self.client.post("/auth/login", json={"email": "penguji@example.com", "password": "password123"}).status_code,
-            200,
-        )
+        login_as(self.client, "penguji@example.com")
         page = self.client.get("/checkout/").get_data(as_text=True)
         self.assertIn(available.label, page)
         invalid = self.client.post("/checkout/pay", data={"name": "", "email": "x", "method": ""})
@@ -358,10 +366,7 @@ class RouteTests(unittest.TestCase):
 
     def test_standing_ticket_never_says_kursi(self):
         """Area berdiri (Festival / My Universe): data POV dan pesan keranjang tidak memakai kata "kursi"."""
-        self.assertEqual(
-            self.client.post("/auth/login", json={"email": "konser@example.com", "password": "password123"}).status_code,
-            200,
-        )
+        login_as(self.client, "konser@example.com")
         body = {"venue_id": GBK, "seat_id": "festival:spot1"}
         pov_json = self.client.post("/visualizer/api/pov", json=body).get_data(as_text=True)
         self.assertNotIn("kursi", pov_json.lower())

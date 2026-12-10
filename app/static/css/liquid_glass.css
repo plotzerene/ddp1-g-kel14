@@ -34,6 +34,17 @@ body {
   --lg-spring: all 0.38s cubic-bezier(0.32, 0.72, 0, 1);
   --lg-lift-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.48);
   --lg-pill-fill: rgba(30, 41, 59, 0.75);
+  --lg-rim: linear-gradient(135deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.10) 38%,
+      rgba(255, 255, 255, 0.04) 64%,
+      rgba(0, 0, 0, 0.42) 100%);
+  --lg-rim-flat: inset 1px 1px 0 rgba(255, 255, 255, 0.16), inset -1px -1px 0 rgba(0, 0, 0, 0.38);
+  --lg-inset: inset 0 1px 1px rgba(255, 255, 255, 0.14), inset 0 -1px 1px rgba(0, 0, 0, 0.35);
+  --lg-shadow: 0 12px 36px -4px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.24);
+  --lg-text: #F8FAFC;
+  --lg-text-muted: #CBD5E1;
+  --lg-scrim: rgba(2, 6, 23, 0.58);
 }
 
 /* Token: obsidian (kanvas 3D selalu gelap) */
@@ -153,12 +164,19 @@ html:not([data-theme]) body:is([data-step="landing"], [data-step="detail"], [dat
   border-radius: 22px;
 }
 
-/* Squircle asli jika peramban mendukung (Chrome 139+); selain itu radius biasa. */
+/* Squircle asli jika peramban mendukung (Chrome 139+); pseudo-elemen ikut mewarisi agar sudut tidak ganda. */
 @supports (corner-shape: squircle) {
   .liquid-glass,
   .liquid-glass-dock,
   .liquid-glass-modal {
     corner-shape: squircle;
+  }
+
+  .liquid-glass::before,
+  .liquid-glass::after,
+  .liquid-glass-dock::before,
+  .liquid-glass-dock::after {
+    corner-shape: inherit;
   }
 }
 
@@ -282,6 +300,8 @@ html .btn.liquid-glass-pill--secondary {
 
 html[data-theme="dark"] .liquid-glass-pill--secondary,
 html.dark .liquid-glass-pill--secondary {
+  border-color: rgba(45, 212, 191, 0.42);
+  background: rgba(20, 184, 166, 0.16);
   color: #2DD4BF;
 }
 
@@ -291,6 +311,14 @@ html.dark .liquid-glass-pill--secondary {
   color: #0F172A;
   -webkit-backdrop-filter: blur(8px) saturate(140%);
   backdrop-filter: blur(8px) saturate(140%);
+}
+
+html[data-theme="dark"] .liquid-glass-badge,
+html.dark .liquid-glass-badge {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #F8FAFC;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 4px rgba(0, 0, 0, 0.32);
 }
 
 /* 3. Tombol ganti tema
@@ -443,16 +471,16 @@ html.theme-instant-switch .liquid-glass-switch svg {
 }
 
 .liquid-glass-modal::backdrop {
-  background: rgba(15, 23, 42, 0.32);
+  background: var(--lg-scrim, rgba(15, 23, 42, 0.32));
   -webkit-backdrop-filter: blur(10px) saturate(140%);
   backdrop-filter: blur(10px) saturate(140%);
 }
 
-/* Header modal auth menempel saat digulir: beri kaca yang sama supaya menyatu. */
+/* Header modal auth menyatu penuh dengan kaca .liquid-glass-modal (tanpa backdrop-filter ganda). */
 .liquid-glass-modal .auth-modal__head {
   background: transparent;
-  -webkit-backdrop-filter: var(--lg-filter);
-  backdrop-filter: var(--lg-filter);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Scrim modal auth (bukan <dialog>, jadi tidak punya ::backdrop) */
@@ -529,7 +557,7 @@ dialog.liquid-glass-modal[open],
   background: var(--lg-pill-fill);
   -webkit-backdrop-filter: blur(24px) saturate(190%);
   backdrop-filter: blur(24px) saturate(190%);
-  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.6), 0 6px 16px -4px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--lg-inset), 0 6px 16px -4px rgba(0, 0, 0, 0.12);
   color: var(--lg-text);
   font-size: 0.76rem;
   font-weight: 600;

@@ -20,7 +20,7 @@
 
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/checkout.css') }}">
-<script src="{{ url_for('static', filename='js/checkout_ui.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/checkout_ui.js', v=static_v('js/checkout_ui.js')) }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -88,24 +88,32 @@
           <legend class="attendee__tag chip chip--info">{% if checkout_mode == 'merch' %}Pemesan{% else %}Penonton {{ n }}{% endif %}{% if items and items[n - 1] is defined and checkout_mode != 'merch' %} &middot; {{ items[n - 1].seat_label }}{% endif %}</legend>
           <div class="attendee__grid">
             <div class="field">
-              <label class="field__label" for="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}">Nama Lengkap <span aria-hidden="true">*</span></label>
-              <input class="input" id="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}" name="{{ 'name' if n == 1 else 'attendee_name_' ~ n }}" form="pay-form" type="text" autocomplete="{{ 'name' if n == 1 else 'off' }}" placeholder="Nama sesuai KTP" maxlength="80" required
-                     value="{{ (values.name if n == 1 else row.name) | default('') }}" data-attendee-field="name"
-                     {% if n == 1 and errors.name %}aria-invalid="true" aria-describedby="name-error" autofocus{% endif %}>
-              {% if n == 1 %}<p class="field__error" id="name-error" {% if not errors.name %}hidden{% endif %}>{{ errors.name | default('') }}</p>
-              {% else %}<p class="field__error" {% if not errors['attendee_' ~ n] %}hidden{% endif %}>{{ errors['attendee_' ~ n] | default('') }}</p>{% endif %}
+              <label class="field__label" for="{{ 'name' if n == 1 else 'attendee-name-' ~ n }}">Nama Lengkap{% if n > 1 %} <span aria-hidden="true">*</span>{% endif %}</label>
+              {% if n == 1 %}
+              <input class="input" id="name" type="text" readonly disabled aria-readonly="true"
+                     value="{{ values.name | default('') }}" data-attendee-field="name">
+              {% else %}
+              <input class="input" id="attendee-name-{{ n }}" name="attendee_name_{{ n }}" form="pay-form" type="text" autocomplete="off" placeholder="Nama sesuai KTP" maxlength="80" required
+                     value="{{ row.name | default('') }}" data-attendee-field="name">
+              <p class="field__error" {% if not errors['attendee_' ~ n] %}hidden{% endif %}>{{ errors['attendee_' ~ n] | default('') }}</p>
+              {% endif %}
             </div>
+            {% if checkout_mode != 'merch' %}
             <div class="field">
               <label class="field__label" for="attendee-nik-{{ n }}">NIK / Paspor</label>
               <input class="input" id="attendee-nik-{{ n }}" name="attendee_nik_{{ n }}" form="pay-form" type="text" inputmode="numeric" autocomplete="off" placeholder="16 digit NIK atau nomor paspor" maxlength="24"
                      value="{{ row.nik | default('') }}" data-attendee-field="nik">
             </div>
+            {% endif %}
             <div class="field attendee__email">
-              <label class="field__label" for="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}">Email{% if n == 1 %} untuk e-ticket <span aria-hidden="true">*</span>{% endif %}</label>
-              <input class="input" id="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}" name="{{ 'email' if n == 1 else 'attendee_email_' ~ n }}" form="pay-form" type="email" autocomplete="{{ 'email' if n == 1 else 'off' }}" placeholder="nama@email.com" maxlength="120" {% if n == 1 %}required{% endif %}
-                     value="{{ (values.email if n == 1 else row.email) | default('') }}" data-attendee-field="email"
-                     {% if n == 1 and errors.email %}aria-invalid="true" aria-describedby="email-error"{% if not errors.name %} autofocus{% endif %}{% endif %}>
-              {% if n == 1 %}<p class="field__error" id="email-error" {% if not errors.email %}hidden{% endif %}>{{ errors.email | default('') }}</p>{% endif %}
+              <label class="field__label" for="{{ 'email' if n == 1 else 'attendee-email-' ~ n }}">Email{% if n == 1 %} akun sesi{% endif %}</label>
+              {% if n == 1 %}
+              <input class="input" id="email" type="email" readonly disabled aria-readonly="true"
+                     value="{{ values.email | default('') }}" data-attendee-field="email">
+              {% else %}
+              <input class="input" id="attendee-email-{{ n }}" name="attendee_email_{{ n }}" form="pay-form" type="email" autocomplete="off" placeholder="nama@email.com" maxlength="120"
+                     value="{{ row.email | default('') }}" data-attendee-field="email">
+              {% endif %}
             </div>
           </div>
         </fieldset>
@@ -185,10 +193,23 @@
           </li>
           {% endfor %}
         </ul>
-        <div class="shipping-address-box">
-          <span class="eyebrow">DIKIRIM KE</span>
+        <div class="shipping-address-box" id="merch-shipping-address-box">
+          <div class="shipping-address-box__head">
+            <span class="eyebrow">DIKIRIM KE</span>
+            <a href="{{ url_for('checkout.profile', tab='addresses') }}">Kelola Buku Alamat &rsaquo;</a>
+          </div>
+          {% if active_address %}
           <strong>{{ active_address.label }}</strong>
-          <p>{{ active_address.recipient }} ({{ active_address.phone }}) &middot; {{ active_address.street }}, {{ active_address.city }}</p>
+          <p>{{ active_address.recipient }}{% if active_address.phone %} ({{ active_address.phone }}){% endif %} &middot; {{ active_address.street }}, {{ active_address.city }}</p>
+          {% else %}
+          <p class="form-alert" role="alert" style="margin: 0;">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+            <span>{{ errors.address | default('Belum ada alamat pengiriman tersimpan. Tambahkan alamat di Buku Alamat Pengiriman terlebih dahulu.') }}</span>
+          </p>
+          <div>
+            <a class="btn btn--secondary btn--sm" id="checkout-add-address-btn" href="{{ url_for('checkout.profile', tab='addresses') }}">Tambah Alamat di Buku Alamat</a>
+          </div>
+          {% endif %}
         </div>
       </section>
       {{ attendee_section(seat_count, attendee_vals, ns_same.same, values, errors, items, checkout_mode, is_standing_only) }}
@@ -218,6 +239,7 @@
         <div class="checkout__section-head">
           <h2 id="tickets-title">Tiket pilihanmu <span class="num">({{ items | length }})</span></h2>
           <form id="clear-cart-form" method="post" action="{{ url_for('checkout.clear') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn btn--ghost" type="submit">
               <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
               Kosongkan
@@ -241,6 +263,7 @@
             <div class="ticket-row__side">
               <strong class="num">{{ item.price | rupiah }}</strong>
               <form method="post" action="{{ url_for('checkout.remove', index=loop.index0) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn--danger" type="submit" aria-label="Hapus {{ item.seat_label }}">
                   <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
                   Hapus
@@ -324,7 +347,7 @@
         </div>
       </section>
 
-      <section class="checkout__section sso-promo-card" id="sso-promo-box" aria-labelledby="sso-promo-title">
+      <section class="checkout__section sso-promo-card{% if current_user and current_user.is_ui_student %} is-verified{% endif %}" id="sso-promo-box" aria-labelledby="sso-promo-title">
         <div class="sso-promo-card__body">
           <img
             class="sso-promo-card__crest"
@@ -336,11 +359,15 @@
           <div>
             <h2 class="sso-promo-card__title" id="sso-promo-title">Diskon Mahasiswa UI 15%</h2>
             <p class="sso-promo-card__status" id="sso-promo-status">
+              {% if current_user and current_user.is_ui_student %}
+              Aktif &middot; Potongan mahasiswa UI 15% otomatis diterapkan.
+              {% else %}
               Masuk dengan akun SSO UI untuk menikmati potongan 15% harga dasar tiket.
+              {% endif %}
             </p>
           </div>
         </div>
-        <a class="btn btn--secondary" id="sso-verify-trigger" href="{{ sso_ui_login_url }}" rel="noopener">
+        <a class="btn btn--secondary" id="sso-verify-trigger" href="{{ sso_ui_login_url }}" rel="noopener" {% if current_user and current_user.is_ui_student %}hidden{% endif %}>
           Verifikasi SSO UI
         </a>
       </section>
@@ -375,15 +402,22 @@
         </div>
 
         <div class="payment-inst__qris-box" id="inst-qris-box" hidden>
-          <div class="qris-preview" aria-label="QR Code Pembayaran QRIS">
-            <svg viewBox="0 0 21 21" width="128" height="128" role="img" aria-label="QR Code Pembayaran QRIS" shape-rendering="crispEdges">
-              <rect width="21" height="21" fill="#FFFFFF"/>
-              <path fill="#0F172A" d="M1 1h7v7H1zm1 1v5h5V2zm1 1h3v3H3zm10-2h7v7h-7zm1 1v5h5V2zm1 1h3v3h-3zM1 13h7v7H1zm1 1v5h5v-5zm1 1h3v3H3zm6-13h2v2H9zm0 4h1v2H9zm2 0h1v4h-1zm-2 4h3v2H9zm0 3h2v2H9zm3 0h2v1h-2zm2-4h2v2h-2zm2 0h2v1h-2zm2 1h2v2h-2zm-5 3h3v2h-3zm4 0h3v1h-3zm0 2h2v3h-2zm-4 1h3v2h-3zm-2 2h2v2h-2zm5 1h3v2h-3z"/>
-            </svg>
+          <div class="qris-preview" id="inst-qris-preview" aria-label="QR Code Pembayaran QRIS Dinamis">
+            {{ qris_info.svg | safe }}
           </div>
           <div class="payment-inst__qris-meta">
-            <strong>titiket.com Digital Ticketing</strong>
-            <span>NMID: ID1020304050607</span>
+            <span class="qris-dynamic-pill">QRIS Dinamis &middot; Nominal Terkunci</span>
+            <strong id="inst-qris-merchant">{{ qris_info.merchant_name }}</strong>
+            <span id="inst-qris-nmid">NMID: {{ qris_info.nmid }}{% if qris_info.merchant_city %} &middot; {{ qris_info.merchant_city }}{% endif %}</span>
+            <span>Nominal: <b class="num" id="inst-qris-amount">{{ totals.total | rupiah }}</b></span>
+            <div class="qris-actions">
+              <button type="button" class="btn btn--secondary btn--sm" id="copy-qris-btn" data-qris-payload="{{ qris_info.payload }}">
+                <svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span id="copy-qris-label">Salin Payload QRIS</span>
+              </button>
+              <a class="btn btn--secondary btn--sm" id="inst-qris-download" href="{% if pending_order and pending_order.method_key == 'qris' %}{{ url_for('checkout.order_qris_png', code=pending_order.code, download=1) }}{% else %}#{% endif %}" {% if not (pending_order and pending_order.method_key == 'qris') %}hidden{% endif %}>Unduh PNG</a>
+            </div>
+            <span class="copy-toast" id="qris-copy-toast" hidden role="status">&#10003; Payload QRIS dinamis disalin</span>
           </div>
         </div>
 
@@ -403,11 +437,12 @@
       <h2 id="summary-title">Ringkasan Transaksi</h2>
 
       <form class="buyer-form" id="pay-form" method="post" action="{{ url_for('checkout.pay') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="mode" value="{{ checkout_mode }}">
         <p class="form-alert" id="checkout-form-alert" role="alert" {% if not errors %}hidden{% endif %}>
           <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
           <span id="checkout-form-alert-text">
-            {% if errors %}Periksa lagi {{ errors | length }} isian di bawah.{% endif %}
+            {% if errors.address %}{{ errors.address }}{% elif errors %}Periksa lagi {{ errors | length }} isian di bawah.{% endif %}
           </span>
         </p>
 
@@ -426,9 +461,9 @@
               <dt class="fee-label">Add-on ({{ 'Booth Merchandise GBK' if is_concert_checkout else 'Konter F&B XXI' }})</dt>
               <dd class="num" id="summary-addon-amount">{{ totals.addon_subtotal | rupiah }}</dd>
             </div>
-            <div id="sso-discount-row" class="summary-row totals__discount" hidden>
+            <div id="sso-discount-row" class="summary-row totals__discount" {% if not totals.sso_discount %}hidden{% endif %}>
               <dt class="fee-label">Diskon Mahasiswa UI (15%)</dt>
-              <dd class="num" id="sso-discount-amount">- Rp 0</dd>
+              <dd class="num" id="sso-discount-amount">- {{ (totals.sso_discount | default(0)) | rupiah }}</dd>
             </div>
             {% endif %}
             <div class="summary-row totals__grand">
@@ -437,6 +472,7 @@
                 class="num"
                 id="checkout-grand-total"
                 data-subtotal="{{ totals.subtotal }}"
+                data-discount="{{ totals.sso_discount | default(0) }}"
                 data-total="{{ totals.total }}"
                 data-addon-total="{{ totals.addon_subtotal | default(0) }}"
                 data-sso-rate="{{ discount_rate }}"
@@ -454,7 +490,7 @@
                   {# 1. QRIS Instan #}
                   <div class="pay-tile is-open" data-pay-group="qris">
                     <label class="pay-tile__head">
-                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="ID1020304050607" data-logo="{{ url_for('static', filename='images/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
+                      <input type="radio" form="pay-form" name="method" value="qris" data-kind="qris" data-label="QRIS Instan" data-code="{{ qris_info.nmid }}" data-logo="{{ url_for('static', filename='images/payment_logos/qris.png') }}" {% if values.method == 'qris' or not values.method %}checked{% endif %} required>
                       <span class="pay-tile__title">
                         <strong>QRIS Instan</strong>
                       </span>
@@ -548,7 +584,15 @@
               </fieldset>
       </section>
 
-        <button class="btn btn--primary btn--block liquid-glass-btn-primary pay-submit" type="submit" id="pay-submit-btn">
+        {% set merch_missing_address = (checkout_mode == 'merch' and not active_address) %}
+        {% if merch_missing_address %}
+        <p class="form-alert" id="merch-address-required-alert" role="alert">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <span>Tambahkan alamat pengiriman terlebih dahulu di <a href="{{ url_for('checkout.profile', tab='addresses') }}">Buku Alamat Pengiriman</a>.</span>
+        </p>
+        {% endif %}
+
+        <button class="btn btn--primary btn--block liquid-glass-btn-primary pay-submit" type="submit" id="pay-submit-btn" {% if merch_missing_address %}disabled aria-disabled="true"{% endif %}>
           <span class="pay-submit__spinner" aria-hidden="true"></span>
           <span id="pay-submit-label">{% if pending_order %}Saya sudah bayar, terbitkan e-tiket{% else %}Bayar Sekarang <span id="pay-btn-amount">{{ totals.total | rupiah }}</span>{% endif %}</span>
         </button>
@@ -650,5 +694,5 @@
     </div>
   </div>
 </dialog>
-<script id="checkout-bootstrap" type="application/json">{{ {"pending_order": pending_order, "lock_remaining_seconds": lock_remaining_seconds, "stepper_viz_href": stepper_viz_href, "is_standing_only": is_standing_only, "checkout_mode": checkout_mode, "is_preview_empty": is_preview_empty} | tojson }}</script>
+<script id="checkout-bootstrap" type="application/json">{{ {"pending_order": pending_order, "lock_remaining_seconds": lock_remaining_seconds, "stepper_viz_href": stepper_viz_href, "is_standing_only": is_standing_only, "checkout_mode": checkout_mode, "is_preview_empty": is_preview_empty, "has_shipping_address": (active_address is not none)} | tojson }}</script>
 {% endblock %}

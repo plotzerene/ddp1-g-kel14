@@ -72,13 +72,14 @@
 
   function setDatasetUser(user) {
     if (!document.body) return;
+    // Bersihkan cache status SSO lama di localStorage; status selalu mengikuti sesi server.
+    writeStorage("titiket-sso-ui", null);
     if (user) {
       document.body.dataset.authenticated = "1";
       document.body.dataset.userName = user.name || "";
       document.body.dataset.userEmail = user.email || "";
       document.body.dataset.userUi = user.is_ui_student ? "1" : "0";
       writeStorage("titiket-auth-user", user.name || "");
-      writeStorage("titiket-sso-ui", user.is_ui_student ? "verified" : null);
     } else {
       document.body.dataset.authenticated = "0";
       document.body.dataset.userName = "";
@@ -86,7 +87,6 @@
       document.body.dataset.userUi = "0";
       writeStorage("titiket-auth-user", null);
       writeStorage("titiket-auth-preview", null);
-      writeStorage("titiket-sso-ui", null);
     }
   }
 
@@ -142,14 +142,44 @@
     var state = currentUserState();
     var badge = document.getElementById("sso-footer-badge");
     if (badge) badge.hidden = !state.is_ui_student;
+    var promoBanner = document.getElementById("promo-mahasiswa");
+    if (promoBanner) promoBanner.hidden = Boolean(state.is_ui_student);
+
+    function computeInitials(name) {
+      var trimmed = String(name || "").trim();
+      if (!trimmed) return "U";
+      var parts = trimmed.split(/\s+/);
+      var raw = parts.length > 1 ? (parts[0].charAt(0) + parts[1].charAt(0)) : trimmed.slice(0, 2);
+      return raw.toUpperCase();
+    }
 
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-guest]"), function (el) {
       el.hidden = state.authenticated;
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-auth-member]"), function (el) {
       el.hidden = !state.authenticated;
-      var nameEl = el.querySelector("[data-auth-member-name]");
-      if (nameEl) nameEl.textContent = state.name || "Member";
+      var initials = computeInitials(state.name);
+      Array.prototype.forEach.call(el.querySelectorAll("[data-auth-member-name]"), function (nameEl) {
+        nameEl.textContent = state.name || "Member";
+      });
+      Array.prototype.forEach.call(el.querySelectorAll(".focus-user-pill__avatar, .auth-member-avatar"), function (avEl) {
+        avEl.textContent = initials;
+      });
+    });
+    if (!state.authenticated) {
+      var popoverMenu = document.getElementById("profile-popover-menu");
+      if (popoverMenu) popoverMenu.hidden = true;
+      var popoverTrig = document.getElementById("profile-popover-trigger");
+      if (popoverTrig) popoverTrig.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function syncCsrfToken(token) {
+    if (!token || typeof token !== "string") return;
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) meta.setAttribute("content", token);
+    document.querySelectorAll('input[name="csrf_token"]').forEach(function (inp) {
+      inp.value = token;
     });
   }
 
@@ -161,6 +191,9 @@
     });
     var data = {};
     try { data = await response.json(); } catch (e) { data = {}; }
+    if (data && typeof data.csrf_token === "string" && data.csrf_token) {
+      syncCsrfToken(data.csrf_token);
+    }
     return { ok: response.ok, status: response.status, data: data };
   }
 
@@ -288,7 +321,13 @@
     var target = pending && pending.nextUrl ? pending.nextUrl : fallbackNext;
     writePending(null);
     if (target) {
-      window.location.href = safeLocalPath(target, "/checkout/");
+      var dest = safeLocalPath(target, "/checkout/");
+      var currentHere = window.location.pathname + window.location.search;
+      if (dest === currentHere || dest.split("#")[0] === currentHere) {
+        window.location.reload();
+      } else {
+        window.location.href = dest;
+      }
       return;
     }
 
@@ -315,6 +354,13 @@
       }, 420);
       return;
     }
+    var pathLower = String(window.location.pathname || "").toLowerCase();
+    var stepName = (document.body && document.body.dataset && document.body.dataset.step) || "";
+    var isVisualizer = pathLower.indexOf("/visualizer") === 0 || pathLower.indexOf("/studio_pov") === 0 || stepName === "visualizer";
+    if (!isVisualizer) {
+      window.location.reload();
+      return;
+    }
     window.setTimeout(close, 500);
   }
 
@@ -339,13 +385,19 @@
     var logoutBtn = event.target.closest("[data-auth-logout]");
     if (logoutBtn) {
       event.preventDefault();
+      var openPopover = document.getElementById("profile-popover-menu");
+      if (openPopover) openPopover.hidden = true;
+      var openTrig = document.getElementById("profile-popover-trigger");
+      if (openTrig) openTrig.setAttribute("aria-expanded", "false");
       await postJson("/auth/logout", {});
       setDatasetUser(null);
       writePending(null);
       syncAuthIndicators();
-      if (window.location.pathname.indexOf("/checkout") === 0) {
+      var logoutPath = String(window.location.pathname || "").toLowerCase();
+      var logoutStep = (document.body && document.body.dataset && document.body.dataset.step) || "";
+      if (logoutPath.indexOf("/checkout") === 0) {
         window.location.href = "/cart";
-      } else if (window.location.pathname.indexOf("/profile") === 0 || window.location.pathname.indexOf("/pesanan") === 0) {
+      } else if (logoutStep === "profile" || logoutPath.indexOf("/profile") === 0 || logoutPath.indexOf("/pesanan") === 0) {
         window.location.reload();
       }
       return;
@@ -383,6 +435,21 @@
       return;
     }
 
+    var oauthBtn = event.target.closest("[data-oauth-provider]");
+    if (oauthBtn) {
+      event.preventDefault();
+      var pending = readPending();
+      var currentPath = window.location.pathname;
+      var fallbackHere = (currentPath === "/" || currentPath === "/intro" || oauthBtn.closest("#intro-gate"))
+        ? "/home"
+        : (currentPath + window.location.search);
+      var nextTarget = (pending && pending.nextUrl) || fallbackHere;
+      var baseUrl = oauthBtn.getAttribute("data-oauth-url") || "/auth/google/login";
+      var cleanBase = baseUrl.split("?")[0];
+      var dest = cleanBase + (nextTarget ? ("?next=" + encodeURIComponent(nextTarget)) : "");
+      window.location.assign(dest);
+      return;
+    }
     var profileBtn = event.target.closest("[data-profile-toggle]");
     var popoverMenu = document.getElementById("profile-popover-menu");
     if (profileBtn && popoverMenu) {
@@ -470,7 +537,7 @@
       if (kind === "forgot") {
         var forgotRes = await postJson("/auth/forgot-password", { email: rawEmail });
         if (!forgotRes.ok) {
-          showFeedback((forgotRes.data && forgotRes.data.error) || "Gagal mengirim tautan reset.", true);
+          showFeedback((forgotRes.data && (forgotRes.data.message || forgotRes.data.error)) || "Gagal mengirim tautan reset.", true);
           return;
         }
         if (forgotTargetEl && emailInput) forgotTargetEl.textContent = rawEmail;
@@ -480,9 +547,16 @@
       }
 
       if (kind === "reset") {
-        var resetRes = await postJson("/auth/reset-password", { new_password: rawPass });
+        var tokenInput = form.querySelector('input[name="token"]');
+        var rawToken = tokenInput ? tokenInput.value.trim() : "";
+        if (!rawToken) {
+          showFeedback("Masukkan token reset dari email terlebih dahulu.", true);
+          if (tokenInput) tokenInput.focus();
+          return;
+        }
+        var resetRes = await postJson("/auth/reset-password", { token: rawToken, new_password: rawPass });
         if (!resetRes.ok) {
-          showFeedback((resetRes.data && resetRes.data.error) || "Gagal memperbarui kata sandi.", true);
+          showFeedback((resetRes.data && (resetRes.data.message || resetRes.data.error)) || "Gagal memperbarui kata sandi.", true);
           return;
         }
         showFeedback("Kata sandi berhasil diperbarui. Silakan masuk.");
@@ -501,7 +575,7 @@
           next: (pending && pending.nextUrl) || ""
         });
         if (!regRes.ok) {
-          showFeedback((regRes.data && regRes.data.error) || "Pendaftaran gagal.", true);
+          showFeedback((regRes.data && (regRes.data.message || regRes.data.error)) || "Pendaftaran gagal.", true);
           return;
         }
         showFeedback("Akun berhasil didaftarkan.");
@@ -515,7 +589,7 @@
         next: (pending && pending.nextUrl) || ""
       });
       if (!loginRes.ok) {
-        showFeedback((loginRes.data && loginRes.data.error) || "Email atau kata sandi belum valid.", true);
+        showFeedback((loginRes.data && (loginRes.data.message || loginRes.data.error)) || "Email atau kata sandi belum valid.", true);
         return;
       }
       showFeedback("Berhasil masuk.");

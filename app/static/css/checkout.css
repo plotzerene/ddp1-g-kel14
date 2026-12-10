@@ -494,10 +494,62 @@ html[data-theme="dark"] .payment-inst__timer strong {
 }
 
 .qris-preview {
-  padding: 8px;
-  border-radius: 10px;
+  padding: 10px;
+  border-radius: 12px;
   background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   flex-shrink: 0;
+  line-height: 0;
+}
+
+.qris-preview svg,
+.qris-preview img {
+  display: block;
+  width: 184px;
+  height: 184px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.qris-dynamic-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: rgba(13, 148, 136, 0.12);
+  border: 1px solid rgba(13, 148, 136, 0.34);
+  color: #006875;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .qris-dynamic-pill,
+html.dark .qris-dynamic-pill {
+  background: rgba(45, 212, 191, 0.16);
+  border-color: rgba(45, 212, 191, 0.38);
+  color: #5EEAD4;
+}
+
+.qris-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 540px) {
+  .payment-inst__qris-box {
+    flex-direction: column;
+    text-align: center;
+  }
+  .payment-inst__qris-meta {
+    justify-items: center;
+  }
+  .qris-actions {
+    justify-content: center;
+  }
 }
 
 .payment-inst__qris-meta {
@@ -714,7 +766,12 @@ html[data-theme="dark"] .payment-inst__timer strong {
 }
 
 .cancel-tx-trigger {
-  color: #EF4444;
+  color: #DC2626;
+}
+
+html[data-theme="dark"] .cancel-tx-trigger,
+html.dark .cancel-tx-trigger {
+  color: #F87171;
 }
 
 .cancel-dialog {
@@ -776,6 +833,10 @@ html[data-theme="dark"] .payment-inst__timer strong {
   border: 1px solid rgba(16, 185, 129, 0.35);
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+html[data-theme="light"] .badge-lunas {
+  color: #047857;
 }
 
 .eticket-actions {
@@ -945,6 +1006,13 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .input {
   border-color: #006875;
   background: #E6F4F5;
   box-shadow: 0 0 0 2px rgba(0, 104, 117, 0.16);
+}
+
+html[data-theme="dark"] .pay-channel.is-selected-locked .pay-channel__face,
+html.dark .pay-channel.is-selected-locked .pay-channel__face {
+  border-color: #2DD4BF;
+  background: rgba(20, 184, 166, 0.18);
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.24);
 }
 
 /* Modal D: Squash & Stretch 120ms Salin Nomor VA */
@@ -1315,6 +1383,223 @@ html:not([data-theme="dark"]) body[data-step="checkout"] .input {
 .eticket-modal__list {
   display: grid;
   gap: 14px;
+}
+
+/* Dark mode parity: Checkout error banner, cancel/e-ticket modals, and Profile page */
+html[data-theme="dark"] .pay-error-banner,
+html.dark .pay-error-banner {
+  background: rgba(127, 29, 29, 0.28);
+  border-color: #F87171;
+  color: #FECACA;
+}
+
+html[data-theme="dark"] .pay-error-banner__text strong,
+html.dark .pay-error-banner__text strong {
+  color: #FCA5A5;
+}
+
+html[data-theme="dark"] .pay-error-banner__text p,
+html.dark .pay-error-banner__text p {
+  color: #FECACA;
+}
+
+html[data-theme="dark"] .cancel-dialog,
+html.dark .cancel-dialog,
+html[data-theme="dark"] .eticket-modal:not(.liquid-glass-modal),
+html.dark .eticket-modal:not(.liquid-glass-modal) {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: #161F30;
+  color: #F8FAFC;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+html[data-theme="dark"] .cancel-dialog p,
+html.dark .cancel-dialog p {
+  color: #94A3B8;
+}
+
+html[data-theme="dark"] .btn--outline-danger,
+html.dark .btn--outline-danger {
+  border-color: #F87171;
+  background: transparent;
+  color: #FCA5A5;
+}
+
+html[data-theme="dark"] .btn--outline-danger:hover,
+html.dark .btn--outline-danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #FEE2E2;
+}
+
+html[data-theme="dark"] .cancel-reason-btn,
+html.dark .cancel-reason-btn {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: #1E293B;
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .cancel-reason-btn:hover,
+html.dark .cancel-reason-btn:hover {
+  border-color: #2DD4BF;
+  background: rgba(20, 184, 166, 0.18);
+  color: #5EEAD4;
+}
+
+html[data-theme="dark"] .cancel-reason-btn--danger:hover,
+html.dark .cancel-reason-btn--danger:hover {
+  border-color: #F87171;
+  background: rgba(239, 68, 68, 0.18);
+  color: #FCA5A5;
+}
+
+html[data-theme="dark"] .profile-avatar,
+html.dark .profile-avatar {
+  background: rgba(20, 184, 166, 0.18);
+  color: #2DD4BF;
+}
+
+html[data-theme="dark"] .profile-identity p,
+html.dark .profile-identity p,
+html[data-theme="dark"] .order-card__code,
+html.dark .order-card__code,
+html[data-theme="dark"] .order-card__meta,
+html.dark .order-card__meta {
+  color: #94A3B8;
+}
+
+html[data-theme="dark"] .profile-tabs,
+html.dark .profile-tabs {
+  border-bottom-color: rgba(148, 163, 184, 0.18);
+}
+
+html[data-theme="dark"] .profile-tab,
+html.dark .profile-tab {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: #161F30;
+  color: #CBD5E1;
+}
+
+html[data-theme="dark"] .profile-tab:hover,
+html.dark .profile-tab:hover {
+  border-color: #2DD4BF;
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .profile-tab[aria-selected="true"],
+html.dark .profile-tab[aria-selected="true"] {
+  background: #0D9488;
+  border-color: #0D9488;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .order-status-pill--pending,
+html.dark .order-status-pill--pending {
+  background: rgba(255, 159, 10, 0.18);
+  color: #FDBA74;
+}
+
+html[data-theme="dark"] .order-status-pill--paid,
+html.dark .order-status-pill--paid {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ADE80;
+}
+
+html[data-theme="dark"] .order-status-pill--cancelled,
+html.dark .order-status-pill--cancelled {
+  background: rgba(239, 68, 68, 0.18);
+  color: #FCA5A5;
+}
+
+html[data-theme="dark"] .order-card__footer,
+html.dark .order-card__footer {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Profile security alerts & password visibility toggle (Light & Dark parity) */
+.profile-alert,
+.alert-success,
+.alert-danger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 16px;
+  border: 1px solid transparent;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-family: inherit;
+}
+
+.profile-alert--success,
+.alert-success {
+  background: #ECFDF5;
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #047857;
+}
+
+.profile-alert--danger,
+.alert-danger {
+  background: #FEF2F2;
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #B91C1C;
+}
+
+html[data-theme="dark"] .profile-alert--success,
+html.dark .profile-alert--success,
+html[data-theme="dark"] .alert-success,
+html.dark .alert-success {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #34D399;
+}
+
+html[data-theme="dark"] .profile-alert--danger,
+html.dark .profile-alert--danger,
+html[data-theme="dark"] .alert-danger,
+html.dark .alert-danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #FCA5A5;
+}
+
+.profile-alert__icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.toggle-pwd-btn {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: #64748B;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s ease;
+}
+
+.toggle-pwd-btn:hover {
+  color: #0F172A;
+}
+
+html[data-theme="dark"] .toggle-pwd-btn,
+html.dark .toggle-pwd-btn {
+  color: #94A3B8;
+}
+
+html[data-theme="dark"] .toggle-pwd-btn:hover,
+html.dark .toggle-pwd-btn:hover {
+  color: #F8FAFC;
 }
 
 /* ==========================================================================

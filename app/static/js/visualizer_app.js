@@ -488,13 +488,13 @@ async function requestPov(mode = 'glide') {
     const pov = await postJson(boot.api.pov, {
       venue_id: state.venueId,
       selector: state.selector,
-      schedule: boot.schedule,
       body_height_cm: state.body,
       front_height_cm: state.front,
       target_id: state.targetId,
       lens: state.lens,
       aspect: state.aspect,
       film: boot.film,
+      schedule: boot.schedule,
     }, controller.signal);
     if (controller.signal.aborted) return;
     state.pov = pov;
@@ -875,16 +875,18 @@ function syncCart() {
   map.setCart(state.cart.keys);
 
   const button = $('btn-cart');
+  const hasCart = count > 0;
+  checkout.setAttribute('aria-disabled', String(!hasCart));
+  checkout.tabIndex = hasCart ? 0 : -1;
+  checkout.classList.toggle('is-disabled', !hasCart);
   if (!pov) {
     button.disabled = true;
-    checkout.setAttribute('aria-disabled', String(count === 0));
-    if (clearBtn) clearBtn.disabled = count === 0;
+    if (clearBtn) clearBtn.disabled = !hasCart;
     return;
   }
   const standing = isStandingPov(pov);
   const inCart = state.cart.keys.includes(`${state.venueId}|${pov.seat.seat_id}`);
   const sold = pov.seat.status === 'sold';
-  const hasCart = count > 0;
 
   const priceFormatter = (state.layout && state.layout.kind === 'cinema') ? formatRupiahShort : formatRupiah;
 
@@ -902,15 +904,14 @@ function syncCart() {
     if (summaryLbl) summaryLbl.textContent = standing ? 'Posisi Terpilih' : 'Kursi Terpilih';
     if (seatEl) {
       seatEl.textContent = standing
-        ? `${pov.seat.label} (Free Standing)`
-        : pov.seat.label;
+        ? 'Belum ada posisi dipilih'
+        : 'Belum ada kursi dipilih';
     }
-    $('cta-price').textContent = priceFormatter(pov.seat.price);
+    $('cta-price').textContent = 'Rp 0';
   }
 
   button.disabled = sold;
   if (clearBtn) clearBtn.disabled = !hasCart && !inCart;
-  checkout.setAttribute('aria-disabled', String(!hasCart && sold));
   if (standing) {
     $('btn-cart-label').textContent = inCart ? 'Hapus Tiket dari Keranjang' : 'Simpan Pilihan';
     $('btn-checkout-label').textContent = 'Pilih Tiket & Lanjut ke Checkout';
@@ -1054,11 +1055,40 @@ async function fetchReco() {
 }
 const fetchRecoSoon = debounce(fetchReco, 400);
 
-/** "Pilih Kursi Ini": seleksi di peta + perbarui pratinjau 3D. */
-function selectRecommended() {
+/** "Pilih Kursi Ini": seleksi di peta, perbarui pratinjau 3D, dan finalisasi ke keranjang. */
+async function selectRecommended() {
   if (!state.reco) return;
-  selectPosition({ seat_id: state.reco.seat_id });
-  toast(`${state.reco.label} dipilih.`);
+  const reco = state.reco;
+  const button = $('reco-select');
+  selectPosition({ seat_id: reco.seat_id });
+  const key = `${state.venueId}|${reco.seat_id}`;
+  if (state.cart.keys.includes(key)) {
+    toast(`${reco.label} sudah ada di pilihanmu.`);
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    const data = await postJson(boot.api.cart, {
+      venue_id: state.venueId,
+      seat_id: reco.seat_id,
+      body_height_cm: state.body,
+      front_height_cm: state.front,
+      film: boot.film,
+      schedule: boot.schedule,
+    });
+    state.cart = data;
+    if (Number(data.lock_seconds_left) > 0) {
+      seatLockRemaining = Number(data.lock_seconds_left);
+      seatLockExpiredShown = false;
+      renderSeatLockClock();
+    }
+    toast(data.message || `${reco.label} dipilih dan masuk keranjang.`);
+  } catch (error) {
+    handleCartConflict(error);
+  } finally {
+    if (button) button.disabled = !state.reco;
+    syncCart();
+  }
 }
 
 /* •••••••••••• */
@@ -1257,41 +1287,18 @@ function bindEvents() {
     }
   });
 
-  $('btn-checkout').addEventListener('click', async (event) => {
-    const pov = state.pov;
-    const inCart = Boolean(pov) && state.cart.keys.includes(`${state.venueId}|${pov.seat.seat_id}`);
-    const canAutoAdd = state.cart.count === 0 && pov && pov.seat.status !== 'sold' && !inCart;
-    if (state.cart.count === 0 && !canAutoAdd) {
+  $('btn-checkout').addEventListener('click', (event) => {
+    // Wajib finalisasi pilihan kursi ke keranjang terlebih dahulu (tidak pernah auto-pilih kursi pratinjau/rekomendasi).
+    if (state.cart.count === 0) {
       event.preventDefault();
-      toast('Pilih posisi tersedia terlebih dahulu sebelum checkout.', 'error');
       return;
     }
-
-    const pendingPayload = canAutoAdd ? {
-      venue_id: state.venueId, seat_id: pov.seat.seat_id,
-      body_height_cm: state.body, front_height_cm: state.front, film: boot.film,
-      schedule: boot.schedule,
-    } : null;
 
     if (window.TitiketAuth && !window.TitiketAuth.isAuthenticated()) {
       event.preventDefault();
       window.TitiketAuth.requireAuth({
         nextUrl: boot.urls.checkout,
-        pendingCartPayload: pendingPayload,
       });
-      return;
-    }
-
-    if (canAutoAdd) {
-      // Pilih seat atau spot aktif otomatis masuk keranjang sebelum berpindah ke halaman checkout.
-      event.preventDefault();
-      try {
-        state.cart = await postJson(boot.api.cart, pendingPayload);
-        window.location.assign(boot.urls.checkout);
-      } catch (error) {
-        handleCartConflict(error);
-        syncCart();
-      }
     }
   });
 
@@ -1411,12 +1418,6 @@ function bindEvents() {
   });
   $('tc-back').addEventListener('click', () => setTheaterFullscreen(false));
   $('reco-select').addEventListener('click', selectRecommended);
-  // Validasi checkout: tanpa kursi terpilih halaman tidak berpindah, tampilkan toast kaca.
-  $('btn-checkout').addEventListener('click', (event) => {
-    if (state.cart.count > 0) return;
-    event.preventDefault();
-    toast('Silakan pilih kursi terlebih dahulu sebelum melanjutkan.', 'error');
-  });
   $('tc-cart').addEventListener('click', () => $('btn-cart').click());
   $('btn-seat-prev').addEventListener('click', () => stepSeat(-1));
   $('btn-seat-next').addEventListener('click', () => stepSeat(1));
@@ -2221,6 +2222,7 @@ function initTikBuddy() {
         body_height_cm: state.body,
         front_height_cm: state.front,
         film: boot.film,
+        schedule: boot.schedule,
       });
       const best = data && data.recommendations && data.recommendations[0];
       if (!best) {

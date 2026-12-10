@@ -1,18 +1,28 @@
-"""preferences_store.py: penyimpanan preferensi onboarding user (Supabase PostgreSQL + SQLite)."""
+"""preferences_store.py: penyimpanan preferensi onboarding user (Turso libSQL + SQLite WAL)."""
 from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
 from typing import Any
 
-from engines.db import get_connection, init_db
+from flask import current_app, has_app_context
+
+from app.db import DbTarget, get_connection, init_db, resolve_db_path, transaction
 
 
-def init_preferences_table(db_path: str | None = None) -> None:
-    init_db(db_path)
+def _resolve_target(db_path: DbTarget | None = None) -> DbTarget:
+    if db_path is not None:
+        return db_path
+    if has_app_context():
+        return resolve_db_path(current_app)
+    return resolve_db_path(None)
 
 
-def _row_to_dict(row: dict[str, Any] | None) -> dict[str, Any] | None:
+def init_preferences_table(db_path: DbTarget | None = None) -> None:
+    init_db(_resolve_target(db_path))
+
+
+def _row_to_dict(row: Any) -> dict[str, Any] | None:
     if row is None:
         return None
     try:
@@ -34,19 +44,21 @@ def _row_to_dict(row: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def get_preferences(user_id: int | str | None, db_path: str | None = None) -> dict[str, Any] | None:
+def get_preferences(user_id: int | str | None, db_path: DbTarget | None = None) -> dict[str, Any] | None:
     if user_id is None:
         return None
     try:
         uid = int(user_id)
     except (TypeError, ValueError):
         return None
-    with get_connection(db_path) as db:
-        row = db.fetchone(
+    target = _resolve_target(db_path)
+    init_db(target)
+    with get_connection(target) as conn:
+        row = conn.execute(
             "SELECT user_id, age, city, favorite_genres, liked_movie_ids, onboarding_skipped, updated_at "
             "FROM user_preferences WHERE user_id = ?",
             (uid,),
-        )
+        ).fetchone()
         return _row_to_dict(row)
 
 
@@ -58,15 +70,18 @@ def save_preferences(
     favorite_genres: list[str],
     liked_movie_ids: list[str],
     onboarding_skipped: int = 0,
-    db_path: str | None = None,
+    db_path: DbTarget | None = None,
 ) -> dict[str, Any]:
     uid = int(user_id)
     now_iso = datetime.now(timezone.utc).isoformat()
+    clean_city = city.strip().upper()
     genres_json = json.dumps(list(favorite_genres), ensure_ascii=False)
     liked_json = json.dumps(list(liked_movie_ids), ensure_ascii=False)
 
-    with get_connection(db_path) as db:
-        db.execute(
+    target = _resolve_target(db_path)
+    init_db(target)
+    with transaction(target) as conn:
+        conn.execute(
             """
             INSERT INTO user_preferences (user_id, age, city, favorite_genres, liked_movie_ids, onboarding_skipped, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -78,14 +93,13 @@ def save_preferences(
                 onboarding_skipped = EXCLUDED.onboarding_skipped,
                 updated_at = EXCLUDED.updated_at
             """,
-            (uid, age, city.strip().upper(), genres_json, liked_json, int(onboarding_skipped), now_iso),
+            (uid, age, clean_city, genres_json, liked_json, int(onboarding_skipped), now_iso),
         )
-        db.commit()
 
-    return get_preferences(uid, db_path=db_path) or {
+    return get_preferences(uid, db_path=target) or {
         "user_id": uid,
         "age": age,
-        "city": city.strip().upper(),
+        "city": clean_city,
         "favorite_genres": list(favorite_genres),
         "liked_movie_ids": list(liked_movie_ids),
         "onboarding_skipped": bool(onboarding_skipped),
@@ -93,7 +107,7 @@ def save_preferences(
     }
 
 
-def skip_onboarding(user_id: int | str, db_path: str | None = None) -> dict[str, Any]:
+def skip_onboarding(user_id: int | str, db_path: DbTarget | None = None) -> dict[str, Any]:
     existing = get_preferences(user_id, db_path=db_path)
     return save_preferences(
         user_id,
@@ -117,23 +131,21 @@ def get_onboarding_state(prefs: dict[str, Any] | None) -> str:
     return "unset"
 
 
-def needs_onboarding(user_id: int | str | None, db_path: str | None = None) -> bool:
+def needs_onboarding(user_id: int | str | None, db_path: DbTarget | None = None) -> bool:
     if user_id is None:
         return False
     return get_onboarding_state(get_preferences(user_id, db_path=db_path)) == "unset"
 
 
-def delete_preferences(user_id: int | str | None, db_path: str | None = None) -> bool:
+def delete_preferences(user_id: int | str | None, db_path: DbTarget | None = None) -> bool:
     if user_id is None:
         return False
     try:
         uid = int(user_id)
     except (TypeError, ValueError):
         return False
-    with get_connection(db_path) as db:
-        cur = db.execute("DELETE FROM user_preferences WHERE user_id = ?", (uid,))
-        deleted = (cur.rowcount or 0) > 0
-        if db.dialect == "postgres":
-            cur.close()
-        db.commit()
-        return deleted
+    target = _resolve_target(db_path)
+    init_db(target)
+    with transaction(target) as conn:
+        cur = conn.execute("DELETE FROM user_preferences WHERE user_id = ?", (uid,))
+        return (cur.rowcount or 0) > 0

@@ -5,7 +5,7 @@
 
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/checkout.css') }}">
-<script src="{{ url_for('static', filename='js/profile.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/profile.js', v=static_v('js/profile.js')) }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -97,7 +97,14 @@
           <strong class="num">{{ ord.totals.total | rupiah }}</strong>
           <div class="order-card__actions">
             {% if is_qris %}
-            <button type="button" class="btn btn--primary btn--sm" data-open-qris="{{ ord.code }}" data-qris-total="{{ ord.totals.total | rupiah }}">
+            <button type="button" class="btn btn--primary btn--sm"
+              data-open-qris="{{ ord.code }}"
+              data-qris-total="{{ ord.totals.total | rupiah }}"
+              data-qris-merchant="{{ ord.qris_merchant | default('NARARYA AHSAN RAJOINTAN,') }}"
+              data-qris-nmid="{{ ord.qris_nmid | default('ID1026492013218') }}"
+              data-qris-payload="{{ ord.qris_payload | default('') }}"
+              data-qris-svg-url="{{ ord.qris_svg_url | default(url_for('checkout.order_qris_svg', code=ord.code)) }}"
+              data-qris-png-url="{{ ord.qris_png_url | default(url_for('checkout.order_qris_png', code=ord.code, download=1)) }}">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-qr"/></svg>
               <span>Tampilkan QRIS</span>
             </button>
@@ -124,83 +131,28 @@
         <div class="order-card__head">
           <div>
             <span class="order-card__code num">Kode Booking: {{ ord.code }}</span>
-            <h2>{{ ord.tickets[0].event_title if ord.tickets else 'Pemesanan Tiket' }}</h2>
+            <h2>{{ ord.tickets[0].event_title if ord.tickets else ('Pesanan Merchandise' if ord.mode == 'merch' else 'Pemesanan Tiket') }}</h2>
           </div>
           <span class="order-status-pill order-status-pill--paid">Lunas &bull; Terverifikasi</span>
         </div>
         <div class="order-card__meta">
           <span>Tanggal Beli: <strong>{{ ord.paid_at }}</strong></span>
           <span>Metode: <strong>{{ ord.method }}</strong></span>
+          {% if ord.tickets %}
           <span>Tiket: <strong>{% for t in ord.tickets %}{{ t.item.seat_label }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></span>
+          {% elif ord.merch_items %}
+          <span>Merchandise: <strong>{% for m in ord.merch_items %}{{ m.name }} &times;{{ m.qty }}{% if not loop.last %}, {% endif %}{% endfor %}</strong></span>
+          {% endif %}
         </div>
         <div class="order-card__footer">
           <strong class="num">{{ ord.totals.total | rupiah }}</strong>
           <div class="order-card__actions">
-            <button type="button" class="btn btn--primary btn--sm" data-open-eticket="{{ ord.code }}">
+            <a class="btn btn--primary btn--sm" href="{{ url_for('checkout.ticket', code=ord.code, **{'from': 'profile'}) }}">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-ticket"/></svg>
-              <span>Lihat E-Tiket</span>
-            </button>
+              <span>{{ 'Lihat Bukti Pesanan' if (ord.mode == 'merch' and not ord.tickets) else 'Lihat E-Tiket' }}</span>
+            </a>
           </div>
         </div>
-
-        <template id="eticket-tpl-{{ ord.code }}">
-          <div class="eticket-modal__list">
-            {% for ticket in ord.tickets %}
-            {% set item = ticket.item %}
-            {% set is_concert = (ticket.venue_type == "concert") or (ticket.event_type == "concert") %}
-            <article class="eticket checkout__section {{ 'eticket--concert' if is_concert else 'eticket--cinema' }}">
-              <div class="eticket__info">
-                <div class="eticket__top-tags">
-                  <span class="chip chip--accent">{{ item.category }}</span>
-                  <span class="eticket__paid-pill">TERVERIFIKASI</span>
-                </div>
-                <h3>{{ item.seat_label }}</h3>
-                <p class="eticket__venue">{{ ticket.event_title }}</p>
-                <dl class="pov-meta eticket__schedule">
-                  <div><dt>Tanggal Tayang</dt><dd>{{ ticket.show_date }}</dd></div>
-                  <div><dt>Waktu</dt><dd class="num">{{ ticket.show_time }}</dd></div>
-                  <div><dt>{{ 'Studio & Bioskop' if not is_concert else 'Venue Stadion' }}</dt><dd>{{ ticket.studio_cinema }}</dd></div>
-                  <div><dt>Kode Booking</dt><dd class="num">{{ ord.code }}</dd></div>
-                </dl>
-              </div>
-              {% if is_concert %}
-              <div class="eticket__barcode-wrap" aria-label="Barcode Code128 {{ ticket.code }}">
-                <svg class="eticket__barcode" viewBox="0 0 180 34" role="img" aria-label="Code128 {{ ticket.code }}" shape-rendering="crispEdges">
-                  <rect width="180" height="34" fill="#FFFFFF"/>
-                  <g fill="#0F172A">
-                    <rect x="4" y="3" width="2" height="28"/>
-                    <rect x="8" y="3" width="1" height="28"/>
-                    <rect x="11" y="3" width="3" height="28"/>
-                    {% for ch in ticket.code %}
-                    {% set base_x = 18 + (loop.index0 * 10) %}
-                    {% set w1 = ((loop.index * 2) % 3) + 1 %}
-                    {% set w2 = ((loop.index + 1) % 2) + 1 %}
-                    {% if base_x < 164 %}
-                    <rect x="{{ base_x }}" y="3" width="{{ w1 }}" height="28"/>
-                    <rect x="{{ base_x + w1 + 2 }}" y="3" width="{{ w2 }}" height="28"/>
-                    <rect x="{{ base_x + w1 + w2 + 4 }}" y="3" width="1" height="28"/>
-                    {% endif %}
-                    {% endfor %}
-                    <rect x="168" y="3" width="2" height="28"/>
-                    <rect x="172" y="3" width="3" height="28"/>
-                  </g>
-                </svg>
-                <span class="eticket__barcode-text num">{{ ticket.code }}</span>
-              </div>
-              {% else %}
-              <div class="eticket__code" aria-label="QR Code Tiket {{ ticket.code }}">
-                {% set size = ticket.matrix | length %}
-                <svg viewBox="0 0 {{ size }} {{ size }}" role="img" aria-label="QR Code Tiket {{ ticket.code }}" shape-rendering="crispEdges">
-                  <rect width="{{ size }}" height="{{ size }}" fill="#F8FAFC"/>
-                  {% for row in ticket.matrix %}{% set y = loop.index0 %}{% for cell in row %}{% if cell %}<rect x="{{ loop.index0 }}" y="{{ y }}" width="1" height="1" fill="#0F0F23"/>{% endif %}{% endfor %}{% endfor %}
-                </svg>
-                <span class="num">{{ ticket.code }}</span>
-              </div>
-              {% endif %}
-            </article>
-            {% endfor %}
-          </div>
-        </template>
       </article>
       {% endfor %}
     {% endif %}
@@ -245,7 +197,8 @@
         <button type="button" class="btn btn--primary btn--sm" id="open-address-sheet-btn">+ Tambah Alamat Baru</button>
       </div>
       <div class="address-book-grid" id="address-book-grid">
-        {% for addr in addresses | default([]) %}
+        {% if addresses %}
+        {% for addr in addresses %}
         <article class="address-card{% if addr.is_default %} is-default{% endif %}">
           <div class="address-card__head">
             <strong>{{ addr.label }}</strong>
@@ -253,13 +206,19 @@
             <span class="chip chip--info">Alamat Utama</span>
             {% endif %}
           </div>
-          <p class="address-card__recipient">{{ addr.recipient }} &middot; {{ addr.phone }}</p>
+          <p class="address-card__recipient">{{ addr.recipient }}{% if addr.phone %} &middot; {{ addr.phone }}{% endif %}</p>
           <p class="address-card__street">{{ addr.street }}, {{ addr.city }}</p>
-          {% if not addr.is_default %}
-          <button type="button" class="btn btn--secondary btn--sm" data-set-default-addr="{{ addr.id }}">Jadikan Utama</button>
-          {% endif %}
+          <div class="address-card__actions" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+            {% if not addr.is_default %}
+            <button type="button" class="btn btn--secondary btn--sm" data-set-default-addr="{{ addr.id }}">Jadikan Utama</button>
+            {% endif %}
+            <button type="button" class="btn btn--outline-danger btn--sm" data-delete-addr="{{ addr.id }}" data-delete-addr-label="{{ addr.label }}" aria-label="Hapus alamat {{ addr.label }}">Hapus</button>
+          </div>
         </article>
         {% endfor %}
+        {% else %}
+        <p class="text-muted">Belum ada alamat pengiriman tersimpan. Klik <strong>+ Tambah Alamat Baru</strong> untuk menambahkan.</p>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -271,27 +230,31 @@
       <dl class="totals">
         <div><dt>NAMA LENGKAP</dt><dd>{{ user.name }}</dd></div>
         <div><dt>EMAIL TERDAFTAR</dt><dd>{{ user.email }}</dd></div>
-        <div><dt>NIK TERSIMPAN</dt><dd class="num">3174 &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; 0001</dd></div>
-        <div><dt>NOMOR WHATSAPP</dt><dd class="num">+62 812 3456 7890</dd></div>
       </dl>
     </div>
 
     <!-- Seksi Keamanan dengan Tombol Pop-out Modal -->
     <div class="checkout__section" style="margin-top: 24px;">
+      {% set has_local_pwd = user.has_local_password if user.has_local_password is defined else (not user.is_ui_student and not (user.email and user.email.endswith('@google.auth'))) %}
+      {% set is_google_only = not user.is_ui_student and not has_local_pwd %}
       <div class="checkout__section-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
           <h2>Keamanan &amp; Kata Sandi</h2>
           <p class="text-muted" style="margin-top: 4px; font-size: 0.9rem;">Kelola kata sandi akun Anda secara berkala untuk menjaga keamanan data.</p>
         </div>
-        {% if not user.is_ui_student %}
+        {% if not user.is_ui_student and has_local_pwd %}
         <button type="button" class="btn btn--primary btn--sm" id="open-change-password-btn">
           Ubah Kata Sandi
         </button>
         {% endif %}
       </div>
 
-      {% if user.is_ui_student %}
+      {% if user.is_ui_student and user.provider == 'Google' %}
+        <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan Google (@ui.ac.id). Pengaturan kata sandi dikelola langsung oleh akun Google / SSO Universitas Indonesia.</p>
+      {% elif user.is_ui_student %}
         <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan SSO UI. Pengaturan kata sandi dikelola langsung oleh sistem SSO Universitas Indonesia.</p>
+      {% elif is_google_only %}
+        <p class="text-muted" style="margin-top: 12px;">Akun Anda terhubung menggunakan Google Sign-In. Pengaturan kata sandi dikelola langsung oleh akun Google Anda.</p>
       {% endif %}
 
       <!-- Notifikasi Pesan Sukses / Error -->
@@ -338,24 +301,25 @@
       </div>
       <div class="auth-field">
         <label for="addr-recipient">Nama Penerima</label>
-        <input id="addr-recipient" name="recipient" class="input" type="text" value="{{ user.name if user else 'Evans Kano' }}" required>
+        <input id="addr-recipient" name="recipient" class="input" type="text" value="{{ user.name if user else '' }}" placeholder="Nama lengkap penerima" required>
       </div>
       <div class="auth-field">
         <label for="addr-phone">Nomor WhatsApp Penerima</label>
-        <input id="addr-phone" name="phone" class="input" type="tel" value="+62 812 3456 7890" required>
+        <input id="addr-phone" name="phone" class="input" type="tel" placeholder="+62 812 3456 7890" required>
       </div>
       <div class="auth-field">
         <label for="addr-street">Alamat Lengkap &amp; Patokan</label>
-        <input id="addr-street" name="street" class="input" type="text" placeholder="Kampus Universitas Indonesia, Depok, Jawa Barat 16424" required>
+        <input id="addr-street" name="street" class="input" type="text" minlength="5" placeholder="Kampus Universitas Indonesia, Depok, Jawa Barat 16424" required>
       </div>
       <div class="auth-field">
         <label for="addr-city">Kota &amp; Kode Pos</label>
-        <input id="addr-city" name="city" class="input" type="text" placeholder="Kota Depok, Jawa Barat - 16424" required>
+        <input id="addr-city" name="city" class="input" type="text" minlength="5" placeholder="Kota Depok, Jawa Barat - 16424" required>
       </div>
       <label class="auth-check">
         <input type="checkbox" name="make_default" checked>
         <span>Jadikan sebagai alamat utama</span>
       </label>
+      <p class="auth-feedback is-error" id="address-form-error" role="alert" style="margin: 0;" hidden></p>
       <button type="submit" class="auth-btn-primary">Simpan Alamat</button>
     </form>
   </div>
@@ -367,80 +331,23 @@
     <button type="button" class="btn btn--secondary btn--sm" id="profile-qris-close">Tutup</button>
   </div>
   <div class="qris-modal__body">
-    <div class="qris-preview" aria-label="QR Code Pembayaran QRIS">
-      <svg viewBox="0 0 21 21" width="176" height="176" role="img" aria-label="QR Code Pembayaran QRIS" shape-rendering="crispEdges">
-        <rect width="21" height="21" fill="#FFFFFF"/>
-        <path fill="#0F172A" d="M1 1h7v7H1zm1 1v5h5V2zm1 1h3v3H3zm10-2h7v7h-7zm1 1v5h5V2zm1 1h3v3h-3zM1 13h7v7H1zm1 1v5h5v-5zm1 1h3v3H3zm6-13h2v2H9zm0 4h1v2H9zm2 0h1v4h-1zm-2 4h3v2H9zm0 3h2v2H9zm3 0h2v1h-2zm2-4h2v2h-2zm2 0h2v1h-2zm2 1h2v2h-2zm-5 3h3v2h-3zm4 0h3v1h-3zm0 2h2v3h-2zm-4 1h3v2h-3zm-2 2h2v2h-2zm5 1h3v2h-3z"/>
-      </svg>
+    <div class="qris-preview" aria-label="QR Code Pembayaran QRIS Dinamis">
+      <img id="profile-qris-img" src="" width="200" height="200" alt="QR Code Pembayaran QRIS Dinamis">
     </div>
     <div class="qris-modal__meta">
-      <strong>titiket.com Digital Ticketing</strong>
-      <span>NMID: ID1020304050607</span>
+      <span class="qris-dynamic-pill">QRIS Dinamis &middot; Nominal Otomatis</span>
+      <strong id="profile-qris-merchant">NARARYA AHSAN RAJOINTAN,</strong>
+      <span id="profile-qris-nmid">NMID: ID1026492013218</span>
       <span>No. Pesanan: <b class="num" id="profile-qris-code"></b></span>
       <span>Total: <b class="num" id="profile-qris-total"></b></span>
     </div>
-    <p class="qris-modal__hint">Pindai kode QR di aplikasi bank atau dompet digital Anda, lalu lanjutkan pembayaran.</p>
+    <div class="qris-actions">
+      <button type="button" class="btn btn--secondary btn--sm" id="profile-qris-copy">Salin Payload QRIS</button>
+      <a class="btn btn--primary btn--sm" id="profile-qris-download" href="#">Unduh PNG</a>
+    </div>
+    <p class="qris-modal__hint">Pindai kode QR dinamis ini di GoPay, BCA, Mandiri, BRI, BNI, DANA, atau ShopeePay — nominal tagihan terisi otomatis.</p>
   </div>
 </dialog>
-
-<dialog class="eticket-modal" id="profile-eticket-modal" aria-labelledby="profile-eticket-title">
-  <div class="eticket-modal__head">
-    <h2 id="profile-eticket-title">Detail E-Tiket Resmi</h2>
-    <button type="button" class="btn btn--secondary btn--sm" id="profile-eticket-close">Tutup</button>
-  </div>
-  <div id="profile-eticket-body"></div>
-</dialog>
-
-<style>
-  .profile-alert {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.4;
-    margin-bottom: 16px;
-    border: 1px solid transparent;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    font-family: inherit;
-  }
-  .profile-alert--success {
-    background: rgba(16, 185, 129, 0.12);
-    border-color: rgba(16, 185, 129, 0.3);
-    color: #34d399;
-  }
-  .profile-alert--danger {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.3);
-    color: #f87171;
-  }
-  .profile-alert__icon {
-    width: 20px;
-    height: 20px;
-    flex-shrink: 0;
-  }
-  .toggle-pwd-btn {
-    position: absolute;
-    right: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: transparent;
-    border: none;
-    color: #94a3b8;
-    cursor: pointer;
-    padding: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.2s ease;
-  }
-  .toggle-pwd-btn:hover {
-    color: #f8fafc;
-  }
-</style>
 
 <!-- POP-OUT MODAL UBAH KATA SANDI (Liquid Glass Theme) -->
 <dialog class="eticket-modal liquid-glass-modal" id="change-password-modal" aria-labelledby="change-password-title">
@@ -471,6 +378,7 @@
     {% endwith %}
 
     <form action="{{ url_for('auth.change_password') }}" method="POST" class="auth-form" style="display: flex; flex-direction: column; gap: 14px; font-family: inherit;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       
       <!-- Input 1: Kata Sandi Saat Ini -->
       <div class="auth-field">
@@ -488,7 +396,7 @@
       <div class="auth-field">
         <label for="new_password" style="font-family: inherit;">Kata Sandi Baru</label>
         <div style="position: relative; width: 100%;">
-          <input id="new_password" name="new_password" class="input" type="password" placeholder="Minimal 6 karakter" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <input id="new_password" name="new_password" class="input" type="password" placeholder="Minimal 8 karakter" required minlength="8" style="padding-right: 44px; width: 100%; font-family: inherit;">
           <button type="button" class="toggle-pwd-btn" data-target="new_password" aria-label="Tampilkan kata sandi">
             <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -500,7 +408,7 @@
       <div class="auth-field">
         <label for="confirm_password" style="font-family: inherit;">Konfirmasi Kata Sandi Baru</label>
         <div style="position: relative; width: 100%;">
-          <input id="confirm_password" name="confirm_password" class="input" type="password" placeholder="Ulangi kata sandi baru" required minlength="6" style="padding-right: 44px; width: 100%; font-family: inherit;">
+          <input id="confirm_password" name="confirm_password" class="input" type="password" placeholder="Ulangi kata sandi baru" required minlength="8" style="padding-right: 44px; width: 100%; font-family: inherit;">
           <button type="button" class="toggle-pwd-btn" data-target="confirm_password" aria-label="Tampilkan kata sandi">
             <svg class="icon-eye" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             <svg class="icon-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>

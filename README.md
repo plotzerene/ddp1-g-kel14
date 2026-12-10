@@ -8,21 +8,21 @@
 
 <br /><br />
 
-<p>Aplikasi web pemesanan tiket Cinema XXI dan konser Stadion Utama GBK dengan simulasi sudut pandang kursi 3D, rekomendasi film personal, dan proteksi transaksi server-side.</p>
+<p>Aplikasi web pemesanan tiket Cinema XXI dan konser Stadion Utama GBK dengan simulasi sudut pandang kursi 3D, rekomendasi film personal, autentikasi SSO UI CAS 2.0 &amp; Google OAuth, konverter QRIS dinamis EMVCo, dan persistensi Turso.tech (libSQL).</p>
 
 <p>
   <a href="https://ddp1-g-kel14.vercel.app"><img src="https://img.shields.io/badge/Live_Demo-Vercel-0d9488?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
   <img src="https://img.shields.io/badge/Python_3.10+-Flask_3-1e293b?style=for-the-badge&logo=flask&logoColor=white" alt="Python 3 Flask" />
-  <img src="https://img.shields.io/badge/PostgreSQL-Supabase-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase PostgreSQL" />
+  <img src="https://img.shields.io/badge/Database-Turso_libSQL-4FF8D2?style=for-the-badge&logo=turso&logoColor=0f172a" alt="Turso libSQL" />
   <img src="https://img.shields.io/badge/Deploy-Vercel_Serverless-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Serverless" />
-  <img src="https://img.shields.io/badge/Tests-240_passed-16a34a?style=for-the-badge&logo=pytest&logoColor=white" alt="240 Tests Passed" />
+  <img src="https://img.shields.io/badge/Auth-SSO_UI_%2B_Google_OAuth-2563eb?style=for-the-badge" alt="SSO UI and Google OAuth" />
 </p>
 
 <p>
   <a href="https://ddp1-g-kel14.vercel.app">Live Demo</a> &middot;
-  <a href="https://youtu.be/VIDEO_DEMO_PLACEHOLDER">Video Demonstrasi (YouTube)</a> &middot;
   <a href="#arsitektur-sistem-dan-alur-data">Arsitektur</a> &middot;
-  <a href="#menjalankan-secara-lokal">Menjalankan Lokal</a>
+  <a href="#menjalankan-secara-lokal">Menjalankan Lokal</a> &middot;
+  <a href="#setup-database-tursotech">Setup Turso.tech</a>
 </p>
 
 <br />
@@ -33,14 +33,16 @@
 
 ## Latar belakang masalah
 
-Saat membeli tiket bioskop atau konser secara daring, pengguna biasanya hanya melihat denah kursi 2D yang datar. Pembeli tidak bisa memperkirakan jarak layar, sudut dongak leher, atau risiko pandangan terhalang penonton di depan (*blind seat buying*). Selain itu, katalog film yang panjang tanpa penyaringan selera sering membuat pengguna bingung memilih tontonan, sementara alur checkout yang sederhana rentan terhadap *double-booking* dan manipulasi harga dari sisi klien.
+Saat membeli tiket bioskop atau konser secara daring, pengguna biasanya hanya melihat denah kursi 2D yang datar. Pembeli tidak bisa memperkirakan jarak layar, sudut dongak leher, atau risiko pandangan terhalang penonton di depan (*blind seat buying*). Selain itu, katalog film yang panjang tanpa penyaringan selera sering membuat pengguna bingung memilih tontonan, sementara alur checkout yang sederhana rentan terhadap *double-booking*, manipulasi harga, celah CSRF, dan klaim diskon palsu.
 
-`titiket.com` dibangun sebagai proyek kelompok mata kuliah Dasar-Dasar Pemrograman 1 (DDP 1) Fasilkom UI untuk menjawab tiga masalah tersebut:
+`titiket.com` menjawab seluruh masalah tersebut secara end-to-end:
 
-- **Simulasi POV 3D sebelum bayar:** pengguna bisa mengecek tampilan layar Cinema XXI dan panggung Stadion Utama GBK langsung dari posisi kursi, lengkap dengan metrik cakupan layar, sudut leher, halangan kepala, dan akustik yang dihitung di backend Python.
+- **Simulasi POV 3D sebelum bayar:** cek tampilan layar Cinema XXI dan panggung Stadion Utama GBK langsung dari posisi kursi, lengkap dengan metrik cakupan layar, sudut leher, halangan kepala, dan akustik yang dihitung di backend Python.
 - **Rekomendasi film personal:** mesin *content-based filtering* (TF-IDF, one-hot genre, dan *cosine similarity*) ditulis murni dengan Python standar untuk menyusun rak *Rekomendasi Untukmu* sesuai usia, kota, dan selera pengguna.
 - **Katalog live tervalidasi:** 83 film region Indonesia dari TMDB API dipetakan ke 21 cabang Cinema XXI di 6 kota, dengan penyembunyian otomatis rating kosong dan jadwal fiktif untuk film `coming_soon`.
-- **Transaksi aman di server:** kunci kursi komposit 6 atribut (`HTTP 409`), hitung ulang harga resmi di server (*server-side repricing*), proteksi anti-IDOR (`HTTP 403`), serta login SSO UI persisten di database dengan diskon otomatis 15%.
+- **Autentikasi terverifikasi & diskon Mahasiswa UI 15%:** mendukung akun lokal, **SSO UI (CAS 2.0)** asli ke `sso.ui.ac.id` (lengkap dengan kebijakan `localhost` / `*.ui.ac.id` & relay opsional `deploy/sso_ui_relay.py`), serta **Google OAuth 2.0 / OIDC + PKCE (S256)**. Diskon 15% hanya aktif bila terverifikasi melalui SSO UI atau Google `@ui.ac.id`.
+- **Konverter QRIS statis → dinamis (EMVCo CRC16):** payload QRIS dinamis dengan nominal terkunci otomatis dibuat saat checkout (SVG + PNG siap unduh) dan tersedia pula di halaman `/qris`.
+- **Transaksi atomik & hardened:** kunci kursi komposit per jadwal (`screening_key`), *atomic settlement* (`BEGIN IMMEDIATE` pada `orders` + `sold_seats`), *server-side repricing*, identitas pembeli ketat dari sesi server, proteksi CSRF dengan rotasi token, rate limiting berbasis DB, CSP + HSTS, serta persistensi **Turso.tech (libSQL)** & SQLite WAL lokal.
 
 ## Galeri fitur utama
 
@@ -62,7 +64,7 @@ Saat membeli tiket bioskop atau konser secara daring, pengguna biasanya hanya me
     </td>
     <td width="50%" valign="top">
       <img src="docs/media/preview-mobile-checkout.png" alt="Tampilan mobile responsif 390x844 untuk Beranda, 3D Visualizer, dan Checkout 12 logo pembayaran" width="100%" />
-      <p><strong>Mobile UI (360-430px), Checkout, Tema Instan, dan TikBuddy</strong><br />Tata letak mobile tanpa overflow horizontal, perpindahan Light/Dark mode instan (0s snap), checkout dengan 12 logo kanal pembayaran (VA, QRIS, E-Wallet, Ritel), E-Ticket QR, dan asisten AI TikBuddy (Gemini).</p>
+      <p><strong>Mobile UI, Checkout QRIS Dinamis, Tema Instan, &amp; TikBuddy</strong><br />Tata letak responsif 360-430px, perpindahan Light/Dark mode instan (0s snap), checkout dengan QRIS dinamis EMVCo &amp; 12 kanal pembayaran, Buku Alamat Pengiriman, E-Ticket penuh, dan asisten AI TikBuddy (Gemini).</p>
     </td>
   </tr>
 </table>
@@ -72,126 +74,83 @@ Saat membeli tiket bioskop atau konser secara daring, pengguna biasanya hanya me
 ```mermaid
 flowchart TD
     A["Pre-Landing Nusantara (/)"] --> B["Wizard Onboarding 2.5D (/onboarding)"]
-    B -->|"POST /api/onboarding/preferences"| C["Beranda & Filter Katalog (/home)"]
+    B -->|"POST /api/onboarding/preferences (CSRF)"| C["Beranda & Filter Katalog (/home)"]
     C --> D["Detail Film / Konser (/movie, /event)"]
     D --> E["3D POV Visualizer XXI / GBK (/visualizer/studio/&lt;venue_id&gt;)"]
-    E -->|"GET /api/venues/&lt;id&gt;/layout (1 batch query)"| F["Composite Seat Lock (6 atribut)"]
-    F -->|"POST /visualizer/api/cart"| G["Auth / SSO UI & Checkout (/checkout/)"]
-    G -->|"Server-side Repricing + Anti-IDOR"| H[("Supabase PostgreSQL\nPgBouncer :6543")]
-    H --> I["E-Ticket QR & Wayfinding (/pesanan, /profile)"]
-    C -.->|"Konteks katalog"| J["TikBuddy AI (Gemini API)"]
+    E -->|"GET /api/venues/&lt;id&gt;/layout (1 batch query)"| F["Screening Seat Lock & SoldSeatStore"]
+    F -->|"POST /visualizer/api/cart"| G["Auth (SSO UI CAS / Google OAuth / Email) & Checkout (/checkout/)"]
+    G -->|"Atomic Settlement + Dynamic QRIS + Anti-IDOR"| H[("Turso.tech libSQL\nHrana HTTP v2 / Embedded Replica\n(Fallback: SQLite WAL lokal)")]
 ```
-
-### Tech stack
-
-| Lapisan | Teknologi | Peran di sistem |
-| :--- | :--- | :--- |
-| Backend | Python 3.10+, Flask 3, Jinja2 | Routing modular per blueprint, mesin rekomendasi, autentikasi SSO UI, dan kalkulasi POV/akustik |
-| Database | Supabase PostgreSQL (`psycopg2-binary`), SQLite | Persistensi akun, preferensi, pesanan, dan kunci kursi produksi via PgBouncer port `6543`; SQLite lokal otomatis saat testing |
-| 3D dan Frontend | Three.js (WebGL), CSS3D `matrix3d`, Vanilla JS, CSS modular | Render interior Cinema XXI, stadion `gbk_exterior_prod.glb`, peta kursi 2D, tema 0s snap, dan layout responsif 360-1440px |
-| AI dan API Eksternal | Gemini API (`gemini-2.5-flash`), TMDB API, OMDb API | Asisten rekomendasi TikBuddy serta sinkronisasi katalog film, poster, rating, dan trailer YouTube |
-| Deployment dan QA | Vercel Serverless (`api/index.py`), `pytest`, Chrome CDP | Hosting serverless (< 250 MB bundle), 240 tes otomatis + 149 subtests, dan audit visual lintas viewport |
-
-### Engineering highlights
-
-1. **Refactor mesin rekomendasi ke Pure Python (`engines/recommender_engine.py`)**
-   Versi awal memakai `scikit-learn`, `scipy`, dan `numpy` (~180 MB) sehingga melewati batas bundle 250 MB di Vercel Serverless. Vektorisasi genre one-hot, TF-IDF 1-2 n-gram, MinMaxScaler dekade/rating, dan *cosine similarity* ditulis ulang memakai pustaka standar Python (`math`, `re`, `collections.Counter`). Hasil matematis tetap ekuivalen sementara dependensi produksi di `requirements.txt` menyusut menjadi 5 paket inti.
-2. **Eliminasi N+1 query di visualizer (`app/blueprints/visualizer/routes.py`)**
-   Endpoint `api_layout` sebelumnya mengecek status kursi satu per satu ke database (hingga 234 koneksi sekuensial ke Supabase per studio, memicu timeout >15 detik). Pengecekan kini digabung menjadi 1 batch query `SELECT seat_key FROM booked_seats WHERE status = 'PAID'` ke dalam `set` Python untuk pencocokan `O(1)` di memori.
-3. **Integritas transaksi dan SSO UI real DB (`app/blueprints/checkout/routes.py`, `app/blueprints/auth/routes.py`, `app/static/js/checkout_ui.js`)**
-   Kunci kursi memakai kunci komposit 6 atribut (`HTTP 409`), harga tiket/add-on dan diskon SSO UI 15% dihitung ulang di server, akses e-tiket dicek kepemilikannya (`HTTP 403` anti-IDOR), akun SSO UI disimpan permanen ke tabel `users` beserta migrasi preferensi guest, dan tombol bayar dijaga guard in-flight untuk mencegah double-tap.
-4. **Dual-mode database dan keamanan disk serverless (`engines/db.py`, `app/assets_sync.py`)**
-   `engines/db.py` otomatis memakai Supabase PostgreSQL (`sslmode=require`, PgBouncer port `6543`) saat `DATABASE_URL` disetel dan beralih ke SQLite terisolasi saat `pytest` berjalan. Saat `VERCEL=1` aktif di filesystem *read-only*, `app/assets_sync.py` melewati salin file ke disk agar cold start tidak gagal.
 
 ## Menjalankan secara lokal
 
 ### Prasyarat
+- Python 3.10+ (teruji di Python 3.10–3.14)
+- `pip` atau `uv`
 
-Pastikan perangkat Anda sudah terpasang:
-- **Python 3.10+**
-- **Git**
-- **pip**
-
-### Langkah 1: Clone repositori
+### 1. Instalasi dependensi
 
 ```bash
-git clone https://github.com/plotzerene/ddp1-g-kel14.git
-cd ddp1-g-kel14
-```
-
-### Langkah 2: Buat dan aktifkan virtual environment
-
-**macOS / Linux:**
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-**Windows (PowerShell / CMD):**
-
-```powershell
 python -m venv .venv
-.venv\Scripts\activate
-```
-
-### Langkah 3: Install dependencies
-
-```bash
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### Langkah 4: Konfigurasi file `.env`
-
-Salin `.env.example` menjadi `.env` (jangan pernah melakukan commit pada `.env`):
+### 2. Konfigurasi `.env`
 
 ```bash
 cp .env.example .env
 ```
 
-Atau buat file `.env` secara manual dengan template aman berikut:
+Tanpa mengisi kredensial eksternal, aplikasi tetap berjalan mulus memakai **SQLite WAL lokal** (`instance/titiket.db`) dengan seluruh skema tabel dibuat otomatis saat startup.
 
-```env
-# Database produksi Supabase PostgreSQL (opsional di lokal; kosongkan untuk mode SQLite lokal otomatis)
-DATABASE_URL=
+Variabel utama yang didukung di `.env`:
+- **Database Turso.tech**: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `TURSO_EMBEDDED_REPLICA=0|1`, `TURSO_SYNC_INTERVAL`, `TURSO_REPLICA_PATH` (kosongkan `TURSO_DATABASE_URL` untuk SQLite WAL lokal).
+- **Keamanan**: `TIKETPOV_ENV=development|production`, `TIKETPOV_SECRET_KEY` (wajib acak ≥ 24 karakter di produksi), `TIKETPOV_COOKIE_SECURE=0|1`.
+- **SSO UI (CAS 2.0)**: `SSO_UI_SERVICE_URL` (kosongkan di lokal agar otomatis `http://localhost:<port>/auth/callback/ui`; di produksi domain luar `*.ui.ac.id` arahkan ke relay `deploy/sso_ui_relay.py`), `SSO_RELAY_TARGET_URL`.
+- **Google OAuth 2.0 / OIDC (PKCE S256)**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (opsional, default `<origin>/auth/callback/google`).
+- **TikBuddy AI & Katalog**: `GEMINI_API_KEY`, `GEMINI_MODEL`, `TMDB_API_KEY`, `TMDB_READ_ACCESS_TOKEN`, `OMDB_API_KEY`.
+- **SMTP (opsional)**: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_USE_SSL`.
 
-# Kunci acak minimal 64 karakter hex untuk cookie sesi Flask
-SECRET_KEY=ganti-dengan-string-acak-minimal-64-karakter-hex
-
-# Asisten AI TikBuddy (opsional, kunci gratis dari Google AI Studio)
-GEMINI_MODEL=gemini-2.5-flash
-GEMINI_API_KEY=
-
-# Sinkronisasi ulang katalog film via scripts/sync_movies_api.py (opsional)
-TMDB_API_KEY=
-TMDB_READ_ACCESS_TOKEN=
-OMDB_API_KEY=
-```
-
-Catatan: tanpa mengisi `DATABASE_URL`, aplikasi dan seluruh suite pengujian tetap berjalan normal memakai SQLite lokal di `instance/titiket.db` dengan skema tabel yang dibuat otomatis saat pertama kali diakses.
-
-### Langkah 5: Jalankan server lokal
+### 3. Jalankan server lokal
 
 ```bash
 python run.py
 ```
 
-Aplikasi berjalan secara default di `http://127.0.0.1:5000`. Jika ingin memakai port lain (misalnya port `5002` di macOS agar tidak bentrok dengan AirPlay Receiver):
+Akses aplikasi di `http://localhost:5000` (health check database di `GET /healthz`).
+
+## Setup database Turso.tech
+
+Aplikasi mendukung dua mode Turso melalui [`engines/turso_client.py`](engines/turso_client.py) dan [`app/db.py`](app/db.py):
+
+1. **Direct Hrana HTTP v2 Pipeline (default, `TURSO_EMBEDDED_REPLICA=0`)** — ideal untuk Vercel Serverless, container multi-worker, dan deployment stateless (100% pure-Python lewat `requests`).
+2. **Embedded Replica (`TURSO_EMBEDDED_REPLICA=1`)** — ideal untuk VPS single-node dengan pembacaan lokal sub-milidetik dan sinkronisasi latar ke Turso Cloud (pasang dependensi opsional: `pip install -r requirements-replica.txt`).
+
+Utilitas CLI [`scripts/turso_setup.py`](scripts/turso_setup.py) tersedia untuk inisialisasi, verifikasi, dan migrasi data:
 
 ```bash
-PORT=5002 python run.py
+# 1. Buat database dan token di Turso CLI
+turso db create titiket
+turso db show titiket --url
+turso db tokens create titiket
+
+# 2. Isi TURSO_DATABASE_URL & TURSO_AUTH_TOKEN di .env, lalu inisialisasi & cek skema
+python scripts/turso_setup.py init
+python scripts/turso_setup.py check
+
+# 3. (Opsional) Migrasi idempoten data SQLite lokal ke Turso
+python scripts/turso_setup.py migrate-local --source instance/titiket.db
 ```
 
-### Langkah 6: Jalankan automated tests
+## Menjalankan automated tests
 
-Pengujian otomatis memakai SQLite terisolasi sehingga tidak menyentuh database Supabase:
+Seluruh pengujian otomatis terisolasi ke SQLite sementara (tidak pernah menyentuh Turso produksi meskipun env `TURSO_DATABASE_URL` terisi):
 
 ```bash
 pytest tests/ -q
 python -m unittest discover -s tests
 ```
-
-Hasil terverifikasi: `240 passed, 149 subtests passed, 0 failed`.
 
 ## Struktur proyek
 
@@ -200,48 +159,59 @@ Hasil terverifikasi: `240 passed, 149 subtests passed, 0 failed`.
 ├── api/
 │   └── index.py                     # Entrypoint WSGI Vercel Serverless
 ├── app/
-│   ├── __init__.py                  # Factory Flask & registrasi blueprint
+│   ├── __init__.py                  # Factory Flask, /healthz, registrasi blueprint
 │   ├── assets_sync.py               # Resolver aset statis dengan guard VERCEL=1
-│   ├── shared_state.py              # Keranjang, kunci komposit kursi, harga, alamat demo UI
+│   ├── db.py                        # Layer persistensi terpadu Turso libSQL & SQLite WAL
+│   ├── mailer.py                    # Pengiriman email SMTP / outbox lokal
+│   ├── security.py                  # CSRF (rotasi token), rate limiter DB, CSP, HSTS
+│   ├── shared_state.py              # Cart, OrderStore atomik, AddressBook, katalog event
 │   ├── blueprints/
 │   │   ├── assistant/               # Asisten AI TikBuddy (Gemini API)
-│   │   ├── auth/                    # Register, login, SSO UI real DB, ganti sandi
-│   │   ├── checkout/                # Repricing server-side, diskon SSO UI 15%, 12 kanal bayar, e-tiket
-│   │   ├── landing/                 # Beranda /home, detail film & konser
-│   │   ├── onboarding/              # Wizard 3 langkah & API rekomendasi
+│   │   ├── auth/                    # Email, SSO UI CAS 2.0, Google OAuth 2.0 + PKCE
+│   │   ├── checkout/                # Repricing server-side, QRIS dinamis, e-tiket, pesanan
+│   │   ├── events/                  # Detail film, jadwal XXI deterministik, konser GBK
+│   │   ├── intro/                   # Halaman intro paralaks (/intro)
+│   │   ├── landing/                 # Beranda /home, katalog live, promo
+│   │   ├── onboarding/              # Wizard 3 langkah & API rekomendasi personal
+│   │   ├── qris/                    # Konverter QRIS statis -> dinamis (/qris)
 │   │   ├── visualizer/              # Engine POV/akustik, peta 2D, API layout batch
-│   │   └── welcome/                 # Pre-landing Nusantara (14 siluet baju adat)
+│   │   └── welcome/                 # Pre-landing Nusantara 2.5D (/)
 │   ├── data/
 │   │   ├── movies_catalog.json      # 83 film region ID hasil sinkronisasi TMDB
 │   │   └── xxi_cinemas.json         # 21 cabang Cinema XXI di 6 kota
 │   ├── static/
-│   │   ├── css/                     # Stylesheet modular + theme-light.css (0s snap)
-│   │   ├── images/payment_logos/    # 12 logo kanal pembayaran lokal & kartu
-│   │   ├── js/                      # Three.js POV, wayfinding, checkout guard, UI
-│   │   └── models/                  # gbk_exterior_prod.glb (2,91 MiB), seat.glb, sofa_lod.glb
+│   │   ├── css/                     # Stylesheet modular + Light/Dark 0s snap
+│   │   ├── images/                  # Makara UI, 12 logo pembayaran, foto studio XXI & GBK
+│   │   ├── img/                     # Favicon SVG/PNG & Apple Touch Icon
+│   │   ├── js/                      # Three.js POV, CSRF helper, QRIS, checkout, city sync
+│   │   └── models/                  # gbk_exterior_prod.glb, seat.glb, sofa_lod.glb
 │   └── templates/                   # Template Jinja2 per halaman dan komponen
+├── deploy/
+│   └── sso_ui_relay.py              # Relay CAS opsional untuk domain *.ui.ac.id
 ├── docs/
-│   └── media/                       # Aset visual README (GIF & PNG terkompresi)
+│   └── media/                       # Aset visual README (GIF & logo PNG gelap/terang)
 ├── engines/
-│   ├── auth_engine.py               # Hashing sandi, sesi, dan upsert akun SSO UI
+│   ├── auth_engine.py               # Akun lokal, CAS SSO, Google OIDC, conflict-free linking
+│   ├── cas_sso.py                   # Klien CAS 2.0 sso.ui.ac.id + validasi service URL
 │   ├── catalog_engine.py            # Loader katalog & filter status coming_soon
-│   ├── db.py                        # Layer dual-mode PostgreSQL / SQLite
-│   ├── payment_engine.py            # Persistensi order & tabel booked_seats
-│   ├── preferences_store.py         # Penyimpanan preferensi onboarding
-│   └── recommender_engine.py        # Mesin rekomendasi TF-IDF Pure Python
+│   ├── cinema_schedule_engine.py    # Generator jadwal XXI deterministik (6 kota)
+│   ├── google_oauth.py              # Google OAuth 2.0 + OIDC + PKCE (S256)
+│   ├── preferences_store.py         # Penyimpanan preferensi onboarding (Turso/SQLite)
+│   ├── qrcode_svg.py                # Generator QR SVG & PNG zero-dependency
+│   ├── qris.py                      # Parser & konverter EMVCo QRIS CRC16-CCITT
+│   ├── recommender_engine.py        # Mesin rekomendasi TF-IDF Pure Python
+│   └── turso_client.py              # Klien Turso Hrana HTTP v2 Pipeline & Embedded Replica
 ├── scripts/
-│   └── sync_movies_api.py           # Sinkronisasi katalog dari TMDB & OMDb
-├── tests/                           # 17 berkas uji otomatis (240 tests, 149 subtests)
-├── requirements.txt                 # 5 paket inti Python (< 250 MB serverless)
+│   ├── sync_movies_api.py           # Sinkronisasi katalog dari TMDB & OMDb
+│   └── turso_setup.py               # CLI init, check, & migrate-local ke Turso.tech
+├── tests/                           # Suite pengujian otomatis end-to-end
+├── requirements.txt                 # Dependensi inti ringan (< 250 MB serverless)
 └── run.py                           # Runner development lokal
 ```
 
 ## Tim pengembang
 
-Proyek Kelompok 14, Dasar-Dasar Pemrograman 1 (DDP 1) Kelas G, Fakultas Ilmu Komputer Universitas Indonesia.
-
-| Nama | Akun GitHub | Peran |
-| :--- | :--- | :--- |
-| Evans Anthony | [@evanskano](https://github.com/evanskano) / [@xvierpalopo](https://github.com/xvierpalopo) | Arsitektur full-stack, 3D POV Visualizer (Cinema XXI & Stadion GBK + Timelapse), mesin rekomendasi Pure Python, integrasi TMDB/OMDb & TikBuddy Gemini AI, checkout anti-double-booking & anti-IDOR, migrasi Supabase PostgreSQL, UI/UX responsif & tema 0s snap, pengujian & QA Chrome CDP, deployment Vercel, serta pembuatan dan editing video penjelasan/demo |
-| Faiq Syadeno Diage | [@faiqsyadeno](https://github.com/faiqsyadeno) | Pengembangan modul autentikasi/login dasar SQLite, logika diskon mahasiswa UI 15%, serta perekaman video penjelasan dan demo |
-| Nararya Ahsan Rajointan | [@plotzerene](https://github.com/plotzerene) | Inisialisasi repositori awal (1 commit awal, tanpa kontribusi implementasi lanjutan) |
+Proyek Kelompok 14, Dasar-Dasar Pemrograman 1 (DDP 1) Kelas G, Fakultas Ilmu Komputer Universitas Indonesia:
+- Evans Anthony ([@evanskano](https://github.com/evanskano) / [@xvierpalopo](https://github.com/xvierpalopo))
+- Faiq Syadeno Diage ([@faiqsyadeno](https://github.com/faiqsyadeno))
+- Nararya Ahsan Rajointan ([@plotzerene](https://github.com/plotzerene))

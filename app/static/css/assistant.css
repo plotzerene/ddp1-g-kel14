@@ -6,10 +6,12 @@ html[data-theme="light"] .ai-fab { background: rgba(255, 255, 255, 0.78); border
 .ai-fab:hover,
 .ai-fab[aria-expanded="true"] { transform: translateY(-2px) scale(1.04); border-color: #0D9488; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 0 0 3px rgba(13, 148, 136, 0.22), 0 0 24px rgba(13, 148, 136, 0.55); }
 .ai-fab__logo { width: 28px; height: 28px; object-fit: contain; display: block; pointer-events: none; }
-.ai-panel { width: 380px; max-width: calc(100vw - 32px); height: 540px; max-height: calc(100vh - 110px); display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; background: var(--lg-fill-strong, rgba(15,23,42,.82)); backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter: blur(24px) saturate(190%); box-shadow: inset 0 1px 1px rgba(255,255,255,.3), 0 24px 60px rgba(0,0,0,.38); }
+.ai-panel { width: 380px; max-width: calc(100vw - 32px); height: 540px; max-height: calc(100vh - 110px); display: flex; flex-direction: column; border-radius: 24px; overflow: hidden; background: var(--lg-fill-strong, rgba(15,23,42,.82)); border: 1px solid var(--lg-border, rgba(255,255,255,.14)); backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter: blur(24px) saturate(190%); box-shadow: inset 0 1px 1px rgba(255,255,255,.22), 0 24px 60px rgba(0,0,0,.38); }
+html[data-theme="light"] .ai-panel { border-color: rgba(15,23,42,.12); box-shadow: inset 0 1px 1px rgba(255,255,255,.85), 0 20px 50px rgba(15,23,42,.18); }
 .ai-panel[hidden] { display: none; }
 .ai-panel__head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 16px; }
-.ai-avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.18); }
+.ai-avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(30,41,59,.88); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 2px 8px rgba(0,0,0,.28); }
+html[data-theme="light"] .ai-avatar { background: #fff; box-shadow: inset 0 0 0 1px rgba(15,23,42,.08), 0 2px 8px rgba(15,23,42,.12); }
 .ai-avatar__logo { width: 22px; height: 22px; object-fit: contain; display: block; }
 .ai-panel__title { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .ai-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--lg-text-muted, #CBD5E1); }
@@ -45,6 +47,14 @@ html[data-theme="light"] .ai-fab { background: rgba(255, 255, 255, 0.78); border
 .ai-card__chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-card__chips i { font-style: normal; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(127,127,127,.2); }
 .ai-card__info > em { font-style: normal; font-size: 11px; font-weight: 600; align-self: flex-start; padding: 3px 9px; border-radius: 999px; color: #00A3B4; background: rgba(0,163,180,.14); }
+html[data-theme="light"] .ai-chip,
+html[data-theme="light"] .ai-msg--bot,
+html[data-theme="light"] .ai-input,
+html[data-theme="light"] .ai-card { border-color: rgba(15,23,42,.14); }
+html[data-theme="light"] .ai-msg--bot::before,
+html[data-theme="light"] .ai-card:hover b { color: #006875; }
+html[data-theme="light"] .ai-card__info > em { color: #006875; background: rgba(0,104,117,.12); }
+html[data-theme="light"] .ai-iconbtn { border: 1px solid rgba(15,23,42,.12); }
 @media (max-width: 480px) { .ai-fab { width: 46px; height: 46px; padding: 0; } .ai-fab__logo { width: 23px; height: 23px; } }
 @media (max-width: 767px) {
   .ai-widget { right: 12px; bottom: 16px; z-index: 1070; }

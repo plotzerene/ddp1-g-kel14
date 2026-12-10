@@ -56,6 +56,9 @@ function initRegisterThenLogin() {
     });
     let data = {};
     try { data = await res.json(); } catch (e) { data = {}; }
+    if (data && data.csrf_token && window.TitiketCsrf && typeof window.TitiketCsrf.setToken === "function") {
+      window.TitiketCsrf.setToken(data.csrf_token);
+    }
     return { ok: res.ok, data };
   };
 

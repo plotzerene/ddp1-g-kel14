@@ -9,6 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="{{ theme_color | default('#0F0F23') }}">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}Tiket{% endblock %} · titiket.com</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon-32x32.png') }}">
@@ -21,6 +22,8 @@
         if (savedTheme !== "light" && savedTheme !== "dark") savedTheme = "dark";
         document.documentElement.setAttribute("data-theme", savedTheme);
         document.documentElement.classList.toggle("dark", savedTheme === "dark");
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute("content", savedTheme);
       } catch (e) {
         document.documentElement.setAttribute("data-theme", "dark");
         document.documentElement.classList.add("dark");
@@ -35,11 +38,12 @@
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme-light.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css', v=static_v('css/auth.css')) }}">
   {% block head_extra %}{% endblock %}
   {# Liquid Glass dimuat terakhir: kelas utilitasnya menang atas gaya komponen halaman. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/liquid_glass.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/assistant.css') }}">
+  <script src="{{ url_for('static', filename='js/csrf.js', v=static_v('js/csrf.js')) }}"></script>
 </head>
 {% set current_step = step | default("") %}
 {% set focused = focused_header | default(current_step in ("visualizer", "checkout")) %}
@@ -97,8 +101,12 @@
       <div class="focus-stepper">{{ stepper_nav }}</div>
       <div class="header-actions focus-actions">
         {% block header_right %}{% endblock %}
-        <div class="auth-profile-wrap">
-          {% include "components/profile_menu.html" %}
+        <div class="nav-auth-group">
+          <button type="button" class="btn auth-entry nav-auth-btn" data-auth-open="login" data-auth-guest {% if is_authenticated %}hidden{% endif %}>Masuk</button>
+          <button type="button" class="btn auth-entry nav-auth-btn nav-auth-btn--register" data-auth-open="register" data-auth-guest {% if is_authenticated %}hidden{% endif %}>Daftar</button>
+          <div class="auth-profile-wrap" data-auth-member {% if not is_authenticated %}hidden{% endif %}>
+            {% include "components/profile_menu.html" %}
+          </div>
         </div>
         {% include "_theme_toggle.html" %}
       </div>
@@ -218,11 +226,21 @@
               </span>
               <span class="auth-sso-tag">Diskon 15%</span>
             </a>
+            <button type="button" class="auth-oauth-btn auth-oauth-btn--block" data-oauth-provider="Google" data-oauth-url="{{ google_login_url }}">
+              <svg class="auth-oauth-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.89c2.28-2.1 3.53-5.19 3.53-8.88z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.89-3.01c-1.08.72-2.45 1.16-4.04 1.16-3.11 0-5.75-2.1-6.69-4.93H1.3v3.1A12 12 0 0 0 12 24z"/>
+                <path fill="#FBBC05" d="M5.31 14.31A7.2 7.2 0 0 1 4.94 12c0-.8.14-1.58.37-2.31V6.59H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.41l4.01-3.1z"/>
+                <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.59l4.01 3.1c.94-2.83 3.58-4.93 6.69-4.93z"/>
+              </svg>
+              <span>Lanjutkan dengan Google</span>
+            </button>
           </div>
 
           <div class="auth-divider"><span>atau masuk dengan</span></div>
 
           <form class="auth-form" action="/auth/login" method="post" data-auth-form="login" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-login-email">Email</label>
               <div class="auth-input-wrap">
@@ -259,11 +277,21 @@
               </span>
               <span class="auth-sso-tag">Diskon 15%</span>
             </a>
+            <button type="button" class="auth-oauth-btn auth-oauth-btn--block" data-oauth-provider="Google" data-oauth-url="{{ google_login_url }}">
+              <svg class="auth-oauth-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.89c2.28-2.1 3.53-5.19 3.53-8.88z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.89-3.01c-1.08.72-2.45 1.16-4.04 1.16-3.11 0-5.75-2.1-6.69-4.93H1.3v3.1A12 12 0 0 0 12 24z"/>
+                <path fill="#FBBC05" d="M5.31 14.31A7.2 7.2 0 0 1 4.94 12c0-.8.14-1.58.37-2.31V6.59H1.3A12 12 0 0 0 0 12c0 1.94.46 3.77 1.3 5.41l4.01-3.1z"/>
+                <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.59l4.01 3.1c.94-2.83 3.58-4.93 6.69-4.93z"/>
+              </svg>
+              <span>Daftar Cepat dengan Google</span>
+            </button>
           </div>
 
           <div class="auth-divider"><span>atau isi data akun baru</span></div>
 
           <form class="auth-form" action="/auth/register" method="post" data-auth-form="register" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-reg-name">Nama Lengkap</label>
               <div class="auth-input-wrap">
@@ -276,13 +304,6 @@
               <div class="auth-input-wrap">
                 <svg class="icon auth-input-icon" aria-hidden="true"><use href="#i-mail"/></svg>
                 <input class="auth-input" id="auth-reg-email" name="email" type="email" autocomplete="email" placeholder="nama@email.com" required>
-              </div>
-            </div>
-            <div class="auth-field">
-              <label for="auth-reg-phone">Nomor WhatsApp</label>
-              <div class="auth-phone-group">
-                <span class="auth-phone-prefix">+62</span>
-                <input class="auth-input" id="auth-reg-phone" name="phone" type="tel" autocomplete="tel-national" placeholder="812 3456 7890" required>
               </div>
             </div>
             <div class="auth-field">
@@ -312,6 +333,7 @@
             <p>Masukkan email terdaftar untuk menerima tautan reset sandi.</p>
           </div>
           <form class="auth-form" action="/auth/forgot-password" method="post" data-auth-form="forgot" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="auth-field">
               <label for="auth-forgot-email">Email Terdaftar</label>
               <div class="auth-input-wrap">
@@ -334,11 +356,19 @@
             </div>
           </div>
           <form class="auth-form" action="/auth/reset-password" method="post" data-auth-form="reset" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="auth-field">
+              <label for="auth-reset-token">Token Reset</label>
+              <div class="auth-input-wrap">
+                <svg class="icon auth-input-icon" aria-hidden="true"><use href="#i-shield"/></svg>
+                <input class="auth-input" id="auth-reset-token" name="token" type="text" placeholder="Tempel token reset dari email" autocomplete="off" required>
+              </div>
+            </div>
             <div class="auth-field">
               <label for="auth-reset-pass">Kata Sandi Baru</label>
               <div class="auth-input-wrap">
                 <svg class="icon auth-input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
-                <input class="auth-input" id="auth-reset-pass" name="new_password" type="password" placeholder="Buat kata sandi baru" required>
+                <input class="auth-input" id="auth-reset-pass" name="new_password" type="password" placeholder="Minimal 8 karakter" minlength="8" required>
               </div>
             </div>
             <button type="submit" class="auth-btn-primary">Simpan Kata Sandi Baru</button>
@@ -397,8 +427,8 @@
   <div id="reservation-expired-root"></div>
   <div class="page-fade-curtain" id="page-fade-curtain" aria-hidden="true"></div>
   {% block assistant %}{% include "components/assistant.html" %}{% endblock %}
-  <script src="{{ url_for('static', filename='js/auth_modal.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/city_sync.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/auth_modal.js', v=static_v('js/auth_modal.js')) }}" defer></script>
+  <script src="{{ url_for('static', filename='js/city_sync.js', v=static_v('js/city_sync.js')) }}" defer></script>
   <script src="{{ url_for('static', filename='js/theme.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/assistant.js') }}" defer></script>
   {% block scripts %}{% endblock %}

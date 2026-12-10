@@ -50,13 +50,34 @@ class PageIntegrationTests(unittest.TestCase):
             response.close()
 
     def test_movie_page_prefers_local_trailer_video(self):
+        from flask import render_template
+        from app.assets_sync import asset_url
+
         html = self.get_text("/movie/sore")
         self.assertIn('id="trailer-modal"', html)
         self.assertIn('id="trailer-open"', html)
         self.assertIn("Tonton Trailer", html)
-        self.assertIn('<video id="trailer-video"', html)
-        self.assertIn("videos/sore_istri_dari_masa_depan_official_trailer.mp4", html)
-        self.assertNotIn('<iframe id="trailer-frame"', html)
+        if asset_url("videos/sore_istri_dari_masa_depan_official_trailer.mp4"):
+            self.assertIn('<video id="trailer-video"', html)
+            self.assertIn("videos/sore_istri_dari_masa_depan_official_trailer.mp4", html)
+            self.assertNotIn('<iframe id="trailer-frame"', html)
+        else:
+            self.assertIn('<iframe id="trailer-frame"', html)
+            self.assertIn("https://www.youtube-nocookie.com/embed/", html)
+
+        # Saat trailer lokal tersedia, template selalu memprioritaskan <video> daripada iframe YouTube.
+        with self.client.application.test_request_context():
+            local_html = render_template(
+                "events/movie.html",
+                movie={"title": "Uji", "tagline": "", "rating": 0, "duration": "",
+                       "age_rating": "", "genres": [], "synopsis": "", "tech_specs": {}},
+                poster_url=None,
+                trailer_local="/static/reference_assets/videos/demo.mp4",
+                trailer_embed="https://www.youtube-nocookie.com/embed/lY95G24f9E4",
+                buy_url="/visualizer/",
+            )
+        self.assertIn('<video id="trailer-video"', local_html)
+        self.assertNotIn('<iframe id="trailer-frame"', local_html)
 
     def test_youtube_fallback_renders_when_local_video_is_missing(self):
         from flask import render_template

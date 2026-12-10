@@ -1,36 +1,83 @@
-"""routes.py (auth): Register, Login, SSO UI, Reset & Change Password (Supabase PostgreSQL + SQLite)."""
+"""Rute autentikasi: akun email + kata sandi, dan SSO UI (CAS 2.0) untuk akun UI."""
+
 from __future__ import annotations
 
+import hmac
+import os
 import re
-from flask import Blueprint, flash, request, jsonify, session, redirect, url_for, current_app
-from engines.auth_engine import AuthManager, AuthError, User
+import secrets
+import sqlite3
+import time
+from urllib.parse import urlencode, urlsplit
 
-from ...shared_state import set_current_user, AUTH_SESSION_KEY
+from flask import Blueprint, current_app, flash, has_app_context, jsonify, redirect, render_template, request, session, url_for
+
+from engines import cas_sso, google_oauth
+from engines.auth_engine import AuthError, AuthManager, EmailTakenError
+
+from ...db import DatabaseError, resolve_db_path
+from ...mailer import send_password_reset_email
+from ...security import CSRF_SESSION_KEY, get_csrf_token
+from ...shared_state import AUTH_SESSION_KEY, ORDER_OWNER_KEY, migrate_guest_state, set_current_user
 
 auth_bp = Blueprint("auth", __name__)
 
-
-def _get_db_paths() -> list[str]:
-    paths: list[str] = []
-    try:
-        if current_app:
-            for k in ("DATABASE_PATH", "DATABASE", "DB_PATH", "SQLITE_DB"):
-                v = current_app.config.get(k)
-                if v and isinstance(v, str) and v not in paths:
-                    paths.append(v)
-    except Exception:
-        pass
-    return paths
+SSO_NEXT_KEY = "sso_next"
+SSO_LOGIN_TS_KEY = "sso_login_ts"
+SSO_LOGIN_TTL_SECONDS = 600.0
+GOOGLE_STATE_KEY = "google_oauth_state"
+GOOGLE_VERIFIER_KEY = "google_oauth_verifier"
+GOOGLE_NONCE_KEY = "google_oauth_nonce"
+GOOGLE_NEXT_KEY = "google_oauth_next"
+GOOGLE_LOGIN_TS_KEY = "google_oauth_ts"
+GOOGLE_LOGIN_TTL_SECONDS = 600.0
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def get_auth_manager(db_path: str | None = None) -> AuthManager:
-    if db_path is not None:
-        return AuthManager(db_path)
-    paths = _get_db_paths()
-    return AuthManager(paths[0] if paths else None)
+def get_auth_manager() -> AuthManager:
+    target = resolve_db_path(current_app if has_app_context() else None)
+    return AuthManager(target)
 
 
-def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool = False, npm: str | None = None):
+def _clear_auth_session() -> None:
+    set_current_user(None)
+    for key in (
+        AUTH_SESSION_KEY,
+        "user_id",
+        "user_email",
+        "email",
+        "user_name",
+        "name",
+        "full_name",
+        "npm",
+        "is_ui_student",
+        "sso_authenticated",
+        "google_authenticated",
+        "user",
+        SSO_NEXT_KEY,
+        SSO_LOGIN_TS_KEY,
+        GOOGLE_STATE_KEY,
+        GOOGLE_VERIFIER_KEY,
+        GOOGLE_NONCE_KEY,
+        GOOGLE_NEXT_KEY,
+        GOOGLE_LOGIN_TS_KEY,
+        CSRF_SESSION_KEY,
+        "tiketpov_last_order",
+        "tiketpov_pending_order",
+    ):
+        session.pop(key, None)
+
+
+def _set_session_user(
+    user_id: int,
+    email: str,
+    name: str,
+    is_ui_student: bool = False,
+    npm: str | None = None,
+    *,
+    has_local_password: bool = True,
+    provider: str = "Email",
+):
     display_name = name
     if is_ui_student and npm and f"({npm})" not in name:
         display_name = f"{name} ({npm})"
@@ -43,7 +90,21 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
         "full_name": display_name,
         "npm": npm,
         "is_ui_student": is_ui_student,
+        "has_local_password": has_local_password,
+        "provider": provider,
     }
+
+    sess_owner_token = session.get(ORDER_OWNER_KEY)
+    if sess_owner_token and email:
+        try:
+            migrate_guest_state(str(sess_owner_token), email, resolve_db_path(current_app))
+        except Exception:
+            pass
+
+    # Rotasi token CSRF saat status autentikasi berubah (mitigasi session fixation)
+    # dan langsung buat token baru agar AJAX client bisa menyinkronkannya tanpa reload.
+    session.pop(CSRF_SESSION_KEY, None)
+    get_csrf_token()
 
     set_current_user(user_dict)
     session[AUTH_SESSION_KEY] = user_dict
@@ -57,7 +118,16 @@ def _set_session_user(user_id: int, email: str, name: str, is_ui_student: bool =
     session["npm"] = npm
     session["is_ui_student"] = is_ui_student
     session["user"] = user_dict
-    session.permanent = True
+
+    try:
+        from app.blueprints.onboarding.routes import resolve_user_onboarding
+        resolve_user_onboarding()
+    except Exception:
+        pass
+
+
+def _user_payload(user) -> dict:
+    return {"id": user.user_id, "email": user.email, "name": user.name, "is_ui_student": user.is_ui_student}
 
 
 @auth_bp.route("/register", methods=["POST"])
@@ -65,45 +135,40 @@ def register():
     data = request.get_json(silent=True) or request.form or request.values or {}
     email = str(data.get("email") or "").strip()
     password = str(data.get("password") or "")
-    full_name = str(data.get("full_name") or data.get("name") or (email.split("@")[0].title() if email else "User")).strip()
+    full_name = data.get("full_name") or data.get("name") or (email.split("@")[0].title() if email else "User")
     npm = data.get("npm")
 
-    if not email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+    if not email or not EMAIL_RE.match(email):
         return jsonify({"status": "error", "message": "Format email belum benar."}), 400
 
     if len(password) < 8:
         return jsonify({"status": "error", "message": "Kata sandi minimal harus 8 karakter."}), 400
 
-    am = get_auth_manager()
     try:
-        user = am.register_user(email=email, password=password, name=full_name, npm=npm)
-    except AuthError as e:
-        msg = str(e)
-        if "sudah terdaftar" in msg.lower():
-            return jsonify({
-                "status": "error",
-                "message": "Email ini sudah terdaftar. Silakan masuk atau gunakan email lain.",
-            }), 409
-        return jsonify({"status": "error", "message": msg}), 400
-    except Exception:
-        return jsonify({"status": "error", "message": "Gagal mendaftarkan akun. Coba lagi beberapa saat."}), 500
+        user = get_auth_manager().register_user(email=email, password=password, name=full_name, npm=npm)
+    except EmailTakenError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 409
+    except AuthError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Registrasi gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
-    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student, npm=npm)
-    try:
-        from app.blueprints.onboarding.routes import resolve_user_onboarding
-        resolve_user_onboarding()
-    except Exception:
-        pass
-
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=False,
+        has_local_password=True,
+        provider="Email",
+    )
+    session.pop("sso_authenticated", None)
+    session.pop("google_authenticated", None)
     return jsonify({
         "status": "success",
         "message": "Registrasi berhasil!",
-        "user": {
-            "id": user.user_id,
-            "email": user.email,
-            "name": user.name,
-            "is_ui_student": user.is_ui_student,
-        },
+        "user": _user_payload(user),
+        "csrf_token": get_csrf_token(),
     }), 200
 
 
@@ -116,163 +181,313 @@ def login():
     if not email or not password:
         return jsonify({"status": "error", "message": "Email dan kata sandi wajib diisi."}), 400
 
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(password) < 6:
-        return jsonify({"status": "error", "message": "Email atau kata sandi salah."}), 401
-
-    am = get_auth_manager()
     try:
-        user = am.login_user(email=email, password=password)
-    except AuthError as e:
-        return jsonify({"status": "error", "message": str(e) or "Email atau kata sandi salah."}), 401
-    except Exception:
-        return jsonify({"status": "error", "message": "Gagal memverifikasi akun. Coba lagi."}), 500
+        user = get_auth_manager().login_user(email=email, password=password)
+    except AuthError as exc:
+        return jsonify({"status": "error", "message": str(exc) or "Email atau kata sandi salah."}), 401
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Login gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
-    _set_session_user(user.user_id, user.email, user.name, user.is_ui_student)
-    try:
-        from app.blueprints.onboarding.routes import resolve_user_onboarding
-        resolve_user_onboarding()
-    except Exception:
-        pass
-
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=False,
+        has_local_password=user.has_local_password,
+        provider="Email",
+    )
+    session.pop("sso_authenticated", None)
+    session.pop("google_authenticated", None)
     return jsonify({
         "status": "success",
         "message": "Login berhasil!",
-        "user": {
-            "id": user.user_id,
-            "email": user.email,
-            "name": user.name,
-            "is_ui_student": user.is_ui_student,
-        },
+        "user": _user_payload(user),
+        "csrf_token": get_csrf_token(),
     }), 200
 
 
-@auth_bp.route("/sso/issue-otp", methods=["POST"])
-def issue_otp():
-    data = request.get_json(silent=True) or request.form or request.values or {}
-    email = str(data.get("email") or "").strip()
-    am = get_auth_manager()
+# --------------------------------------------------------------------------- #
+# SSO UI (CAS 2.0). Hanya memeriksa apakah pengguna memiliki akun SSO UI.
+# Kebijakan domain `service`: hanya `localhost` atau `https://*.ui.ac.id`.
+# --------------------------------------------------------------------------- #
+def _safe_next(target: str | None) -> str:
+    """Hanya jalur relatif di situs ini; selain itu ke beranda (mencegah open redirect)."""
+    fallback = url_for("landing.index")
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return fallback
+    parts = urlsplit(target)
+    return fallback if parts.scheme or parts.netloc else target
+
+
+def _configured_service_url() -> str | None:
+    raw = current_app.config.get("SSO_UI_SERVICE_URL") or os.environ.get("SSO_UI_SERVICE_URL")
+    return str(raw).strip() if raw and str(raw).strip() else None
+
+
+def _service_url() -> str:
+    """Alamat `service` yang didaftarkan ke CAS (wajib `localhost` atau `https://*.ui.ac.id`).
+
+    - Lokal: kosongkan `SSO_UI_SERVICE_URL` agar otomatis memakai `http://localhost:<port>/auth/callback/ui`.
+    - Produksi pada domain `*.ui.ac.id`: isi `SSO_UI_SERVICE_URL=https://<app>.ui.ac.id/auth/callback/ui`.
+    - Produksi pada domain eksternal (mis. `https://titiket.com`): isi `SSO_UI_SERVICE_URL` dengan
+      alamat relay di bawah `*.ui.ac.id`, mis. `https://<relay>.ui.ac.id/auth/sso/relay`.
+    """
+    configured = _configured_service_url()
+    candidate = configured or url_for("auth.sso_callback", _external=True)
+    return cas_sso.validate_service_url(candidate)
+
+
+@auth_bp.get("/sso/login")
+def sso_login():
+    # Di pengembangan lokal, pengguna sering membuka 127.0.0.1. Pindahkan ke localhost dulu
+    # supaya cookie sesi dan parameter `service` CAS keduanya berada di host `localhost`.
+    if not _configured_service_url():
+        localhost_url = cas_sso.rewrite_loopback_to_localhost(request.url)
+        if localhost_url:
+            return redirect(localhost_url, code=302)
+
     try:
-        otp_code = am.issue_otp(email)
-        return jsonify({
-            "status": "success",
-            "message": f"Kode OTP simulasi telah dibuat: {otp_code}",
-            "otp_code": otp_code,
-        }), 200
-    except AuthError as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
+        service = _service_url()
+    except cas_sso.InvalidServiceUrlError as exc:
+        current_app.logger.error("Konfigurasi SSO_UI_SERVICE_URL tidak valid: %s", exc)
+        return render_template("error.html", code=500, message=str(exc)), 500
+
+    session[SSO_NEXT_KEY] = _safe_next(request.args.get("next"))
+    session[SSO_LOGIN_TS_KEY] = time.time()
+    renew = request.args.get("renew") in ("1", "true", "yes")
+    return redirect(cas_sso.login_url(service, renew=renew))
 
 
-@auth_bp.route("/sso/validate-otp", methods=["POST"])
-@auth_bp.route("/sso/verify-otp", methods=["POST"])
-def validate_otp():
-    data = request.get_json(silent=True) or request.form or request.values or {}
-    email = str(data.get("email") or "").strip()
-    code = str(data.get("code") or data.get("otp") or "").strip()
-    am = get_auth_manager()
+@auth_bp.get("/sso/relay")
+def sso_relay():
+    """Relay tiket CAS opsional untuk host `*.ui.ac.id` yang meneruskan `?ticket=` ke domain eksternal."""
+    target = str(
+        current_app.config.get("SSO_RELAY_TARGET_URL") or os.environ.get("SSO_RELAY_TARGET_URL") or ""
+    ).strip()
+    if not target:
+        return render_template("error.html", code=404, message="Halaman yang kamu cari tidak ada."), 404
+    ticket = (request.args.get("ticket") or "").strip()
+    if not cas_sso.is_valid_ticket_format(ticket):
+        return render_template("error.html", code=400, message="Tiket SSO UI tidak valid."), 400
+    sep = "&" if "?" in target else "?"
+    return redirect(f"{target}{sep}{urlencode({'ticket': ticket})}", code=302)
 
-    is_valid = am.validate_otp(email, code)
-    if not is_valid:
-        return jsonify({"status": "error", "message": "Kode OTP tidak valid atau sudah kedaluwarsa."}), 400
 
-    user = am.verify_sso_ui(email)
-    _set_session_user(user.user_id, user.email, user.name, is_ui_student=True)
+@auth_bp.get("/callback/ui")
+def sso_callback():
+    def fail(message: str, status: int):
+        return render_template("error.html", code=status, message=message), status
+
+    started_at = session.pop(SSO_LOGIN_TS_KEY, None)
+    if not isinstance(started_at, (int, float)) or (time.time() - float(started_at)) > SSO_LOGIN_TTL_SECONDS:
+        return fail("Sesi login SSO UI tidak ditemukan atau sudah kedaluwarsa. Coba masuk lagi.", 401)
+
+    try:
+        service = _service_url()
+        identity = cas_sso.validate_ticket(request.args.get("ticket", ""), service)
+        user = get_auth_manager().login_with_cas(identity.username)
+    except cas_sso.InvalidServiceUrlError as exc:
+        current_app.logger.error("Konfigurasi SSO_UI_SERVICE_URL tidak valid: %s", exc)
+        return fail(str(exc), 500)
+    except cas_sso.CasError as exc:
+        current_app.logger.warning("Login SSO UI gagal: %s", exc)
+        return fail(str(exc), 502 if exc.upstream else 401)
+    except AuthError as exc:
+        return fail(str(exc), 401)
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Login SSO UI gagal: kesalahan database")
+        return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
+
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=True,
+        has_local_password=False,
+        provider="SSO UI",
+    )
     session["sso_authenticated"] = True
+    session.pop("google_authenticated", None)
+    return redirect(_safe_next(session.pop(SSO_NEXT_KEY, None)))
+
+
+# --------------------------------------------------------------------------- #
+# Google OAuth 2.0 + OIDC + PKCE (S256): ambil `sub`, `email` terverifikasi, `name`.
+# --------------------------------------------------------------------------- #
+def _google_credentials() -> tuple[str, str]:
+    cid = str(current_app.config.get("GOOGLE_CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+    csec = str(current_app.config.get("GOOGLE_CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+    return cid, csec
+
+
+def _configured_google_redirect_uri() -> str | None:
+    raw = current_app.config.get("GOOGLE_REDIRECT_URI") or os.environ.get("GOOGLE_REDIRECT_URI")
+    return str(raw).strip() if raw and str(raw).strip() else None
+
+
+def _google_redirect_uri() -> str:
+    configured = _configured_google_redirect_uri()
+    candidate = configured or url_for("auth.google_callback", _external=True)
+    return google_oauth.validate_redirect_uri(candidate)
+
+
+@auth_bp.get("/google/login")
+def google_login():
+    if not _configured_google_redirect_uri():
+        localhost_url = google_oauth.rewrite_loopback_to_localhost(request.url)
+        if localhost_url:
+            return redirect(localhost_url, code=302)
+
+    client_id, client_secret = _google_credentials()
     try:
-        from app.blueprints.onboarding.routes import resolve_user_onboarding
-        resolve_user_onboarding()
-    except Exception:
-        pass
+        redirect_uri = _google_redirect_uri()
+    except google_oauth.GoogleConfigError as exc:
+        current_app.logger.error("Konfigurasi GOOGLE_REDIRECT_URI tidak valid: %s", exc)
+        return render_template("error.html", code=500, message=str(exc)), 500
 
-    return jsonify({
-        "status": "success",
-        "message": "Verifikasi SSO UI berhasil!",
-        "user": {
-            "id": user.user_id,
-            "email": user.email,
-            "name": user.name,
-            "is_ui_student": True,
-        },
-    }), 200
-
-
-@auth_bp.route("/sso/login", methods=["GET", "POST"])
-@auth_bp.route("/sso/session", methods=["GET", "POST"])
-@auth_bp.route("/sso/verify", methods=["GET", "POST"])
-@auth_bp.route("/callback/ui", methods=["GET", "POST"])
-@auth_bp.route("/sso/callback", methods=["GET", "POST"])
-def sso_generic_route():
-    data = request.get_json(silent=True) or request.form or request.args or {}
-
-    raw_user = str(data.get("email") or data.get("username") or data.get("user") or "evans.kano@ui.ac.id").strip()
-    npm = str(data.get("npm") or "2306123456").strip()
-
-    if raw_user.isdigit():
-        npm = raw_user
-        email = f"{npm}@ui.ac.id"
-    else:
-        email = raw_user if "@" in raw_user else f"{raw_user}@ui.ac.id"
-
-    base_name = str(data.get("name") or data.get("full_name") or "Evans Kano").strip()
-    if base_name in ("Mahasiswa", "User", "Mahasiswa UI"):
-        base_name = "Evans Kano"
-
-    am = get_auth_manager()
-    user = am.upsert_sso_user(email=email, name=base_name, npm=npm)
-
-    _set_session_user(user.user_id, user.email, user.name, is_ui_student=True, npm=npm)
-    session["sso_authenticated"] = True
-    try:
-        from app.blueprints.onboarding.routes import resolve_user_onboarding
-        resolve_user_onboarding()
-    except Exception:
-        pass
-
-    is_browser_nav = (
-        request.headers.get("Sec-Fetch-Mode") == "navigate"
-        or (
-            "text/html" in request.headers.get("Accept", "")
-            and "application/json" not in request.headers.get("Accept", "")
+    if not client_id or not client_secret:
+        msg = (
+            "Login Google belum dikonfigurasi di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET "
+            f"pada berkas .env lalu daftarkan Authorized Redirect URI: {redirect_uri}"
         )
-        or bool(request.args.get("next"))
+        return render_template("error.html", code=503, message=msg), 503
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    code_verifier, code_challenge = google_oauth.generate_pkce_pair()
+
+    session[GOOGLE_STATE_KEY] = state
+    session[GOOGLE_VERIFIER_KEY] = code_verifier
+    session[GOOGLE_NONCE_KEY] = nonce
+    session[GOOGLE_NEXT_KEY] = _safe_next(request.args.get("next"))
+    session[GOOGLE_LOGIN_TS_KEY] = time.time()
+
+    return redirect(
+        google_oauth.authorization_url(
+            client_id,
+            redirect_uri,
+            state=state,
+            nonce=nonce,
+            code_challenge=code_challenge,
+        )
     )
 
-    if is_browser_nav:
-        raw_next = str(request.args.get("next") or "").strip()
-        next_page = raw_next if (raw_next.startswith("/") and not raw_next.startswith("//")) else url_for("landing.index")
-        return redirect(next_page)
 
-    return jsonify({
-        "status": "success",
-        "message": "SSO Session aktif",
-        "user": {
-            "id": user.user_id,
-            "email": user.email,
-            "name": f"{user.name} ({npm})" if f"({npm})" not in user.name else user.name,
-            "npm": npm,
-            "is_ui_student": True,
-        },
-    }), 200
+@auth_bp.get("/callback/google")
+def google_callback():
+    def fail(message: str, status: int):
+        return render_template("error.html", code=status, message=message), status
+
+    expected_state = session.pop(GOOGLE_STATE_KEY, None)
+    code_verifier = session.pop(GOOGLE_VERIFIER_KEY, None)
+    expected_nonce = session.pop(GOOGLE_NONCE_KEY, None)
+    next_target = session.pop(GOOGLE_NEXT_KEY, None)
+    started_at = session.pop(GOOGLE_LOGIN_TS_KEY, None)
+
+    oauth_error = (request.args.get("error") or "").strip()
+    if oauth_error:
+        if oauth_error == "access_denied":
+            return fail("Login dengan Google dibatalkan. Kamu bisa mencoba masuk lagi kapan saja.", 401)
+        return fail("Otorisasi Google gagal. Coba masuk lagi.", 401)
+
+    if not isinstance(started_at, (int, float)) or (time.time() - float(started_at)) > GOOGLE_LOGIN_TTL_SECONDS:
+        return fail("Sesi login Google tidak ditemukan atau sudah kedaluwarsa. Coba masuk lagi.", 401)
+
+    returned_state = (request.args.get("state") or "").strip()
+    if (
+        not isinstance(expected_state, str)
+        or not expected_state
+        or not returned_state
+        or not hmac.compare_digest(returned_state, expected_state)
+    ):
+        return fail("Validasi sesi login Google gagal (state tidak cocok). Coba masuk lagi.", 401)
+
+    if not isinstance(code_verifier, str) or not code_verifier or not isinstance(expected_nonce, str) or not expected_nonce:
+        return fail("Sesi login Google tidak lengkap. Coba masuk lagi.", 401)
+
+    client_id, client_secret = _google_credentials()
+    if not client_id or not client_secret:
+        return fail("Login Google belum dikonfigurasi di server.", 503)
+
+    try:
+        redirect_uri = _google_redirect_uri()
+        identity = google_oauth.exchange_code_for_identity(
+            request.args.get("code", ""),
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+            code_verifier=code_verifier,
+            expected_nonce=expected_nonce,
+        )
+        user = get_auth_manager().login_with_google(
+            identity.sub,
+            email=identity.email,
+            name=identity.name,
+        )
+    except google_oauth.GoogleConfigError as exc:
+        current_app.logger.error("Konfigurasi Google OAuth tidak valid: %s", exc)
+        return fail(str(exc), 500)
+    except google_oauth.GoogleOAuthError as exc:
+        current_app.logger.warning("Login Google gagal: %s", exc)
+        return fail(str(exc), 502 if exc.upstream else 401)
+    except AuthError as exc:
+        return fail(str(exc), 401)
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Login Google gagal: kesalahan database")
+        return fail("Layanan akun sedang bermasalah. Coba lagi nanti.", 503)
+
+    _set_session_user(
+        user.user_id,
+        user.email,
+        user.name,
+        is_ui_student=user.is_ui_student,
+        has_local_password=user.has_local_password,
+        provider="Google",
+    )
+    session["google_authenticated"] = True
+    session.pop("sso_authenticated", None)
+    return redirect(_safe_next(next_target))
 
 
 @auth_bp.route("/forgot-password", methods=["POST"])
 def forgot_password():
     data = request.get_json(silent=True) or request.form or request.values or {}
-    email = str(data.get("email") or "").strip()
-    am = get_auth_manager()
+    email = str(data.get("email") or "").strip().lower()
+    if not email or not EMAIL_RE.match(email):
+        return jsonify({"status": "error", "message": "Format email belum benar."}), 400
 
+    am = get_auth_manager()
+    if am.verify_sso_email(email):
+        return jsonify({
+            "status": "error",
+            "message": "Akun @ui.ac.id tidak memakai kata sandi lokal. Silakan masuk lewat SSO UI atau Google.",
+        }), 400
+    if am.verify_google_email(email):
+        return jsonify({
+            "status": "error",
+            "message": "Akun Google tidak memakai kata sandi lokal. Silakan masuk lewat tombol Google.",
+        }), 400
+
+    # Jangan pernah bocorkan reset_token di respons HTTP atau membuka enumerasi email.
     try:
         token = am.generate_reset_token(email)
-        return jsonify({
-            "status": "success",
-            "message": "Token reset kata sandi telah dibuat.",
-            "reset_token": token,
-        }), 200
-    except AuthError as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
+    except AuthError:
+        token = None
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Forgot password gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
+
+    if token:
+        try:
+            send_password_reset_email(email, token)
+        except Exception:
+            current_app.logger.exception("Gagal mengirim email reset kata sandi")
+
+    return jsonify({
+        "status": "success",
+        "message": "Jika email terdaftar, instruksi reset kata sandi telah dikirim ke email kamu.",
+    }), 200
 
 
 @auth_bp.route("/reset-password", methods=["POST"])
@@ -287,28 +502,24 @@ def reset_password():
         return jsonify({"status": "success", "message": "Kata sandi berhasil diperbarui."}), 200
     except AuthError as e:
         return jsonify({"status": "error", "message": str(e)}), 400
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 400
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Reset password gagal: kesalahan database")
+        return jsonify({"status": "error", "message": "Layanan akun sedang bermasalah. Coba lagi nanti."}), 503
 
 
 @auth_bp.route("/logout", methods=["GET", "POST"])
 def logout():
-    set_current_user(None)
-    session.pop(AUTH_SESSION_KEY, None)
-    session.pop("user_id", None)
-    session.pop("user_email", None)
-    session.pop("email", None)
-    session.pop("user_name", None)
-    session.pop("name", None)
-    session.pop("full_name", None)
-    session.pop("is_ui_student", None)
-    session.pop("sso_authenticated", None)
-    session.pop("user", None)
-    session.pop("tiketpov_last_order", None)
-    session.pop("tiketpov_pending_order", None)
+    was_sso = bool(session.get("sso_authenticated"))
+    _clear_auth_session()
 
     if request.is_json or request.headers.get("Accept") == "application/json":
-        return jsonify({"status": "success", "message": "Logout berhasil."}), 200
+        return jsonify({
+            "status": "success",
+            "message": "Logout berhasil.",
+            "csrf_token": get_csrf_token(),
+        }), 200
+    if was_sso and request.args.get("cas") in ("1", "true", "yes"):
+        return redirect(cas_sso.logout_url(url_for("landing.index", _external=True)))
     return redirect(url_for("landing.index"))
 
 
@@ -333,20 +544,20 @@ def change_password():
         flash("Konfirmasi kata sandi baru tidak cocok.", "error")
         return redirect(target_url)
 
-    if len(new_password) < 6:
-        flash("Kata sandi baru minimal 6 karakter.", "error")
+    if len(new_password) < 8:
+        flash("Kata sandi baru minimal 8 karakter.", "error")
         return redirect(target_url)
 
-    paths = _get_db_paths()
-    am = get_auth_manager(paths[0] if paths else None)
     try:
-        am.change_password(int(user_id), old_password, new_password)
-    except AuthError as e:
-        flash(str(e), "error")
+        get_auth_manager().change_password(int(user_id), old_password, new_password)
+    except AuthError as exc:
+        flash(str(exc), "error")
         return redirect(target_url)
-    except Exception:
+    except (sqlite3.Error, DatabaseError):
+        current_app.logger.exception("Ubah kata sandi gagal: kesalahan database")
         flash("Gagal memperbarui kata sandi di database.", "error")
         return redirect(target_url)
 
-    flash("Kata sandi berhasil diperbarui! Mengalihkan ke halaman login...", "success")
+    _clear_auth_session()
+    flash("Kata sandi berhasil diperbarui! Silakan masuk kembali dengan kata sandi baru.", "success")
     return redirect(url_for("checkout.profile", tab="account"))

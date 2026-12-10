@@ -10,7 +10,16 @@ import time
 from datetime import datetime
 
 from ...assets_sync import POSTER_FALLBACK_REL, asset_url
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
+from ...db import SeatAlreadySoldError, SoldSeatStore, make_screening_key, resolve_db_path
+from flask import Blueprint, Response, current_app, jsonify, make_response, redirect, render_template, request, session, url_for
+
+from engines.qris import (
+    QrisError,
+    get_configured_static_qris,
+    parse_qris,
+    static_to_dynamic,
+)
+from engines.qrcode_svg import render_qr_png, render_qr_svg
 
 from ...shared_state import (
     OFFICIAL_MERCH_CATALOG,
@@ -20,9 +29,7 @@ from ...shared_state import (
     Cart,
     CartItem,
     MerchCart,
-    SeatAlreadyBookedError,
     active_order_owner,
-    booking_key_for_item,
     current_user,
     get_event,
     get_order_store,
@@ -68,7 +75,7 @@ PAYMENT_GROUPS: list[dict] = [
     {
         "title": "QRIS & Dompet Digital",
         "channels": [
-            {"key": "qris", "label": "QRIS Instan", "logo": "qris.png", "kind": "qris", "code": "ID1020304050607"},
+            {"key": "qris", "label": "QRIS Instan", "logo": "qris.png", "kind": "qris", "code": "ID1026492013218"},
             {"key": "gopay", "label": "GoPay", "logo": "gopay.png", "kind": "ewallet", "code": "0812 9940 1120", "deeplink": "gojek://gopay/merchanttransfer?ref=titiket"},
             {"key": "ovo", "label": "OVO", "logo": "ovo.png", "kind": "ewallet", "code": "0812 9940 1120", "deeplink": "ovo://payment/titiket"},
             {"key": "shopeepay", "label": "ShopeePay", "logo": "shopeepay.png", "kind": "ewallet", "code": "89308 1299 40112", "deeplink": "shopeeid://pay?merchant=titiket"},
@@ -93,7 +100,9 @@ PAYMENT_GROUPS: list[dict] = [
 CINEMA_ADMIN_FEE = 3_000        # per tiket bioskop
 CONCERT_TAX_RATE = 0.15         # pajak pemerintah (tertulis di peta kategori resmi)
 CONCERT_FEE_RATE = 0.05         # convenience fee
-SSO_DISCOUNT_RATE = 0.15        # diskon mahasiswa UI terverifikasi SSO UI
+SSO_STUDENT_DISCOUNT_RATE = 0.15  # potongan 15% harga dasar tiket untuk akun SSO UI terverifikasi
+SSO_DISCOUNT_RATE = SSO_STUDENT_DISCOUNT_RATE
+PENDING_PAYMENT_SECONDS = 15 * 60
 
 
 def _reprice_cart_items(items: list[CartItem]) -> list[CartItem]:
@@ -120,6 +129,7 @@ def _reprice_cart_items(items: list[CartItem]) -> list[CartItem]:
             category=item.category,
             price=max(0, int(official_price)),
             pov=dict(item.pov),
+            screening_key=item.screening_key,
         ))
     return repriced
 
@@ -160,13 +170,26 @@ def _reprice_merch(merch_items: list[dict]) -> list[dict]:
     return repriced
 
 
+def _is_ui_student() -> bool:
+    user = current_user()
+    return bool(user and user.get("is_ui_student"))
+
+
+def _ensure_seat_owner() -> str:
+    owner = session.get(SEAT_OWNER_KEY)
+    if not owner:
+        owner = secrets.token_hex(16)
+        session[SEAT_OWNER_KEY] = owner
+    return str(owner)
+
+
 def compute_totals(
     items: list[CartItem],
     addons: list[dict] | None = None,
     *,
     is_ui_student: bool = False,
 ) -> dict:
-    """Subtotal + biaya: bioskop kena biaya admin tetap, konser kena pajak 15% + fee 5% + add-on venue."""
+    """Subtotal + biaya + diskon SSO UI (dihitung penuh di server pada harga dasar tiket)."""
     subtotal = sum(item.price for item in items)
     concert = sum(item.price for item in items if _is_concert(item))
     cinema_count = sum(1 for item in items if not _is_concert(item))
@@ -174,7 +197,7 @@ def compute_totals(
     convenience = round(concert * CONCERT_FEE_RATE)
     admin = cinema_count * CINEMA_ADMIN_FEE
     addon_subtotal = sum(int(a.get("line_total", 0)) for a in (addons or []))
-    sso_discount = round(subtotal * SSO_DISCOUNT_RATE) if is_ui_student else 0
+    sso_discount = round(subtotal * SSO_STUDENT_DISCOUNT_RATE) if (is_ui_student and subtotal > 0) else 0
     return {
         "subtotal": subtotal,
         "tax": tax,
@@ -182,7 +205,7 @@ def compute_totals(
         "admin": admin,
         "addon_subtotal": addon_subtotal,
         "sso_discount": sso_discount,
-        "total": max(0, subtotal + tax + convenience + admin + addon_subtotal - sso_discount),
+        "total": max(0, subtotal - sso_discount + tax + convenience + admin + addon_subtotal),
     }
 
 
@@ -195,6 +218,7 @@ def compute_merch_totals(merch_items: list[dict], shipping_fee: int) -> dict:
         "convenience": 0,
         "admin": 0,
         "addon_subtotal": 0,
+        "sso_discount": 0,
         "shipping_fee": ship,
         "total": subtotal + ship,
     }
@@ -225,29 +249,36 @@ def ticket_matrix(code: str, size: int = 21) -> list[list[int]]:
     return matrix
 
 
-def _validate(form, seats: int = 1) -> tuple[dict, dict]:
+def _validate(form, seats: int = 1, user: dict | None = None) -> tuple[dict, dict]:
+    session_user = user if user is not None else (current_user() or {})
+    buyer_name = str(session_user.get("name") or "").strip()[:80]
+    buyer_email = str(session_user.get("email") or "").strip()[:120]
     values = {
-        "name": form.get("name", "").strip(),
-        "email": form.get("email", "").strip(),
-        "method": form.get("method", ""),
+        "name": buyer_name,
+        "email": buyer_email,
+        "method": str(form.get("method", "")).strip(),
     }
     errors = {}
-    if len(values["name"]) < 3:
-        errors["name"] = "Nama minimal 3 karakter."
-    if not EMAIL_PATTERN.match(values["email"]):
-        errors["email"] = "Format email belum benar, contoh: nama@email.com."
     if values["method"] not in PAYMENT_METHODS:
         errors["method"] = "Pilih salah satu metode pembayaran."
-    # Data Penonton per Kursi: Penonton 1 = pemesan (name/email); penonton 2..N opsional di klien lama,
-    # tetapi divalidasi bila kolomnya dikirim.
-    attendees = [{"name": values["name"], "nik": form.get("attendee_nik_1", "").strip()[:24], "email": values["email"]}]
+    # Identitas pemesan & Penonton 1 selalu berasal dari sesi autentikasi server, bukan dari payload klien.
+    attendees = [{
+        "name": buyer_name,
+        "nik": str(form.get("attendee_nik_1", "")).strip()[:24],
+        "email": buyer_email,
+    }]
     for n in range(2, max(1, seats) + 1):
         if f"attendee_name_{n}" not in form:
+            attendees.append({
+                "name": buyer_name,
+                "nik": str(form.get(f"attendee_nik_{n}", "")).strip()[:24],
+                "email": buyer_email,
+            })
             continue
         row = {
-            "name": form.get(f"attendee_name_{n}", "").strip()[:80],
-            "nik": form.get(f"attendee_nik_{n}", "").strip()[:24],
-            "email": form.get(f"attendee_email_{n}", "").strip()[:120],
+            "name": str(form.get(f"attendee_name_{n}", "")).strip()[:80],
+            "nik": str(form.get(f"attendee_nik_{n}", "")).strip()[:24],
+            "email": str(form.get(f"attendee_email_{n}", "")).strip()[:120],
         }
         if len(row["name"]) < 3:
             errors[f"attendee_{n}"] = f"Nama Penonton {n} minimal 3 karakter."
@@ -259,15 +290,15 @@ def _validate(form, seats: int = 1) -> tuple[dict, dict]:
 
 
 def _render_cart():
-    items = Cart().items()
-    addons = AddonCart().items()
+    items = _reprice_cart_items(Cart().items())
+    addons = _reprice_addons(AddonCart().items())
     merch_cart = MerchCart()
-    merch_items = merch_cart.items()
+    merch_items = _reprice_merch(merch_cart.items())
     addr_book = AddressBook()
     return render_template(
         "checkout/cart.html",
         items=items,
-        totals=compute_totals(items, addons),
+        totals=compute_totals(items, addons, is_ui_student=_is_ui_student()),
         selected_addons=addons,
         addon_subtotal=AddonCart().subtotal,
         lock_remaining_seconds=_lock_remaining_seconds(items) if items else 0,
@@ -295,6 +326,33 @@ def _stepper_viz_href(items: list[CartItem]) -> str:
     if _ticket_venue_type(first) == "concert" or not first.event_id:
         return url_for("visualizer.studio", venue_id=first.venue_id)
     return url_for("visualizer.studio", venue_id=first.venue_id, film=first.event_id)
+
+
+def _sold_seats() -> SoldSeatStore:
+    existing = current_app.config.get("SOLD_SEATS")
+    if existing is None:
+        existing = SoldSeatStore(resolve_db_path(current_app))
+        current_app.config["SOLD_SEATS"] = existing
+    return existing
+
+
+def _screening_key_for_item(item: CartItem) -> str:
+    if item.screening_key:
+        return item.screening_key
+    pov = item.pov if isinstance(item.pov, dict) else {}
+    return make_screening_key(
+        item.venue_id,
+        item.event_id,
+        str(pov.get("cinema_name") or ""),
+        str(pov.get("show_date") or ""),
+        str(pov.get("show_time") or ""),
+    )
+
+
+def _lock_key_for_item(item: CartItem) -> str:
+    if item.screening_key:
+        return f"{item.screening_key}::{item.seat_id}"
+    return item.key
 
 
 def _release_cart_locks(seat_keys: list[str] | None = None) -> None:
@@ -332,7 +390,10 @@ def _channel_meta(method_key: str) -> dict:
 def _resolve_event_poster(event, is_concert: bool) -> tuple[str, str]:
     fallback_url = asset_url(POSTER_FALLBACK_REL) or "/static/images/posters/poster_fallback.svg"
     if event is not None and event.poster:
-        return (asset_url(event.poster) or fallback_url), fallback_url
+        raw = str(event.poster)
+        if raw.startswith(("http://", "https://")):
+            return raw, fallback_url
+        return (asset_url(raw) or fallback_url), fallback_url
     if is_concert:
         return (asset_url("images/gbk_coldplay_stage_full3.jpg") or fallback_url), fallback_url
     return fallback_url, fallback_url
@@ -467,29 +528,79 @@ def _lock_remaining_seconds(items: list[CartItem]) -> int:
     locks = current_app.config.get("SEAT_LOCKS")
     if not locks or not items:
         return 600
-    remaining = [int(round(locks.seconds_left(i.key))) for i in items if locks.seconds_left(i.key) > 0]
+    remaining = []
+    for item in items:
+        secs = locks.seconds_left(_lock_key_for_item(item))
+        if secs <= 0:
+            secs = locks.seconds_left(item.key)
+        if secs > 0:
+            remaining.append(int(round(secs)))
     return min(remaining) if remaining else 600
 
 
-def _render_checkout(values: dict | None = None, errors: dict | None = None, status: int = 200):
-    items = Cart().items()
-    addons = AddonCart().items()
+def _build_qris_info(total_amount: int, *, order_code: str = "", existing_payload: str = "") -> dict:
+    """Build dynamic EMVCo QRIS payload, metadata, and crisp SVG for ``total_amount``."""
+    static_payload = get_configured_static_qris(current_app.config)
+    amount = max(0, int(total_amount or 0))
+    payload = ""
+    if existing_payload:
+        try:
+            existing_parsed = parse_qris(existing_payload, strict_crc=True)
+            if existing_parsed.is_dynamic and existing_parsed.amount == str(amount):
+                payload = existing_parsed.raw
+        except QrisError:
+            payload = ""
+    if not payload:
+        if amount > 0:
+            payload = static_to_dynamic(static_payload, amount)
+        else:
+            payload = static_payload
+    parsed = parse_qris(payload, strict_crc=True)
+    return {
+        "payload": parsed.raw,
+        "svg": render_qr_svg(
+            parsed.raw,
+            ec="M",
+            border=4,
+            size=184,
+            aria_label=f"QRIS Dinamis {parsed.merchant_name}",
+        ),
+        "merchant_name": parsed.merchant_name,
+        "merchant_city": parsed.merchant_city,
+        "nmid": parsed.nmid,
+        "acquirer_name": parsed.acquirer_name,
+        "amount": amount,
+        "is_dynamic": parsed.is_dynamic,
+        "crc": parsed.crc,
+        "order_code": order_code,
+    }
+
+
+def _render_checkout(
+    values: dict | None = None,
+    errors: dict | None = None,
+    status: int = 200,
+    checkout_mode: str | None = None,
+):
+    items = _reprice_cart_items(Cart().items())
+    addons = _reprice_addons(AddonCart().items())
     merch_cart = MerchCart()
-    merch_items = merch_cart.items()
+    merch_items = _reprice_merch(merch_cart.items())
     addr_book = AddressBook()
-    checkout_mode = "merch" if request.args.get("mode") == "merch" and merch_items else "ticket"
+    requested_mode = checkout_mode or request.args.get("mode") or request.form.get("mode")
+    checkout_mode = "merch" if requested_mode == "merch" and merch_items else "ticket"
     user = current_user() or {}
     pending_order = _active_pending_order(items)
     merged_values = {
-        "name": (values or {}).get("name") or (pending_order or {}).get("buyer", {}).get("name") or user.get("name", ""),
-        "email": (values or {}).get("email") or (pending_order or {}).get("buyer", {}).get("email") or user.get("email", ""),
+        "name": user.get("name", ""),
+        "email": user.get("email", ""),
         "method": (values or {}).get("method") or (pending_order or {}).get("method_key", "") or "qris",
         "attendees": (values or {}).get("attendees") or (pending_order or {}).get("attendees") or [],
     }
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
     is_standing_only = bool(items) and all(
         i.seat_id.startswith("festival:") or i.seat_id.startswith("my_universe:")
@@ -498,6 +609,11 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
     is_concert_checkout = bool(items) and _ticket_venue_type(items[0]) == "concert"
     hero_event = get_event(items[0].event_id) if items else None
     hero_poster_url, poster_fallback_url = _resolve_event_poster(hero_event, is_concert_checkout)
+    qris_info = _build_qris_info(
+        int(totals.get("total", 0)),
+        order_code=str((pending_order or {}).get("code") or ""),
+        existing_payload=str((pending_order or {}).get("qris_payload") or ""),
+    )
     page = render_template(
         "checkout/checkout.html",
         items=items,
@@ -506,6 +622,7 @@ def _render_checkout(values: dict | None = None, errors: dict | None = None, sta
         hero_poster_url=hero_poster_url,
         poster_fallback_url=poster_fallback_url,
         totals=totals,
+        qris_info=qris_info,
         addon_catalog=VENUE_ADDONS,
         selected_addons=addons,
         addon_subtotal=AddonCart().subtotal,
@@ -554,23 +671,27 @@ def api_addons():
         addons=addons,
         addon_count=addon_cart.count,
         addon_subtotal=addon_cart.subtotal,
-        totals=compute_totals(items, addons),
+        totals=compute_totals(items, addons, is_ui_student=_is_ui_student()),
     )
 
 
 @checkout_bp.post("/checkout/api/addresses")
 def api_addresses_add():
     data = request.get_json(silent=True) or dict(request.form)
-    street = str(data.get("street", "")).strip()
-    city = str(data.get("city", "")).strip()
-    if len(street) < 5 or len(city) < 3:
-        return jsonify(ok=False, error="Alamat lengkap dan kota wajib diisi."), 400
+    street = str(data.get("street") or "").strip()
+    city = str(data.get("city") or "").strip()
+    if len(street) < 5 or len(city) < 5:
+        return jsonify(
+            ok=False,
+            error="Alamat lengkap minimal 5 karakter dan kota & kode pos minimal 5 karakter.",
+        ), 400
     book = AddressBook()
+    user = current_user() or {}
     entry = book.add(
-        tag=str(data.get("tag", "Rumah")),
-        label=str(data.get("label", "")),
-        recipient=str(data.get("recipient", "Evans Kano")),
-        phone=str(data.get("phone", "+62 812 3456 7890")),
+        tag=str(data.get("tag") or "Rumah"),
+        label=str(data.get("label") or ""),
+        recipient=str(data.get("recipient") or user.get("name") or "Penerima"),
+        phone=str(data.get("phone") or ""),
         street=street,
         city=city,
         make_default=bool(data.get("make_default", True)),
@@ -588,13 +709,23 @@ def api_addresses_default():
     return jsonify(ok=True, addresses=book.list(), active=book.active())
 
 
+@checkout_bp.post("/checkout/api/addresses/delete")
+def api_addresses_delete():
+    data = request.get_json(silent=True) or dict(request.form)
+    addr_id = str(data.get("address_id") or "").strip()
+    book = AddressBook()
+    if not book.delete(addr_id):
+        return jsonify(ok=False, error="Alamat tidak ditemukan."), 404
+    return jsonify(ok=True, addresses=book.list(), active=book.active())
+
+
 @checkout_bp.post("/checkout/remove/<int:index>")
 def remove(index: int):
     cart_store = Cart()
     items = cart_store.items()
-    removed_key = [items[index].key] if 0 <= index < len(items) else []
-    if cart_store.remove(index) and removed_key:
-        _release_cart_locks(removed_key)
+    removed_keys = [_lock_key_for_item(items[index]), items[index].key] if 0 <= index < len(items) else []
+    if cart_store.remove(index) and removed_keys:
+        _release_cart_locks(removed_keys)
     session.pop(PENDING_CODE_KEY, None)
     if request.form.get("next") == "cart" or not cart_store.items():
         return redirect(url_for("checkout.cart"))
@@ -626,12 +757,27 @@ def create_pending():
     addons = _reprice_addons(AddonCart().items())
     merch_cart = MerchCart()
     merch_items = _reprice_merch(merch_cart.items())
+    shipping_address = None
     if checkout_mode == "merch":
         if not merch_items:
             return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
+        shipping_address = AddressBook().active()
+        if not shipping_address:
+            return jsonify(
+                ok=False,
+                error="Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman sebelum checkout merchandise.",
+                requires_address=True,
+                address_url=url_for("checkout.profile", tab="addresses"),
+            ), 400
     elif not items and not addons:
         return jsonify(ok=False, error="Keranjang masih kosong."), 400
-    values, errors = _validate(data, seats=len(items) if checkout_mode != "merch" else 1)
+    if checkout_mode != "merch" and items:
+        sold_store = _sold_seats()
+        for item in items:
+            if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
+                return jsonify(ok=False, error=f"Kursi {item.seat_label} sudah terjual."), 409
+    user = current_user() or {}
+    values, errors = _validate(data, seats=len(items) if checkout_mode != "merch" else 1, user=user)
     if errors:
         return jsonify(ok=False, errors=errors), 400
 
@@ -639,23 +785,32 @@ def create_pending():
     channel = _channel_meta(method_key)
     existing = _active_pending_order(items)
     code = existing["code"] if existing else f"TP-{secrets.token_hex(4).upper()}"
-    if checkout_mode != "merch" and items:
-        seat_keys = [booking_key_for_item(i) for i in items]
-        conflicts = get_order_store().find_booked_conflicts(seat_keys, exclude_order_code=code)
-        if conflicts:
-            return jsonify(
-                ok=False,
-                error="Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain.",
-            ), 409
     now_ts = time.time()
-    expires_ts = float(existing["expires_ts"]) if existing else now_ts + 900.0
-    active_user = current_user() or {}
-    is_ui = bool(active_user.get("is_ui_student") or session.get("is_ui_student"))
+    expires_ts = float(existing["expires_ts"]) if existing else now_ts + PENDING_PAYMENT_SECONDS
+    if checkout_mode != "merch" and items:
+        locks = current_app.config.get("SEAT_LOCKS")
+        if locks is not None:
+            owner = _ensure_seat_owner()
+            lock_ttl = max(60.0, expires_ts - now_ts)
+            for item in items:
+                if not locks.acquire(_lock_key_for_item(item), owner, ttl_seconds=lock_ttl):
+                    return jsonify(ok=False, error=f"Kursi {item.seat_label} sedang dipilih pembeli lain."), 409
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons, is_ui_student=is_ui)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
+    qris_meta: dict = {}
+    if method_key == "qris":
+        qris_info = _build_qris_info(int(totals.get("total", 0)), order_code=code)
+        qris_meta = {
+            "qris_payload": qris_info["payload"],
+            "qris_nmid": qris_info["nmid"],
+            "qris_merchant": qris_info["merchant_name"],
+            "qris_city": qris_info["merchant_city"],
+            "qris_acquirer": qris_info["acquirer_name"],
+            "qris_crc": qris_info["crc"],
+        }
     order = {
         "code": code,
         "status": "PENDING",
@@ -668,24 +823,71 @@ def create_pending():
         "method_key": method_key,
         "method": PAYMENT_METHODS[method_key],
         "payment_kind": channel.get("kind", "qris"),
-        "payment_code": channel.get("code", "88010 0812 9940 112"),
+        "payment_code": qris_meta.get("qris_nmid") or channel.get("code", "88010 0812 9940 112"),
         "deeplink": channel.get("deeplink", ""),
+        **qris_meta,
         "items": [item.to_dict() for item in items] if checkout_mode != "merch" else [],
         "addons": addons if checkout_mode != "merch" else [],
         "merch_items": merch_items if checkout_mode == "merch" else [],
-        "shipping_address": AddressBook().active() if checkout_mode == "merch" else None,
+        "shipping_address": shipping_address if checkout_mode == "merch" else None,
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
-    try:
-        saved = get_order_store().upsert(active_order_owner(), order)
-    except SeatAlreadyBookedError:
-        return jsonify(
-            ok=False,
-            error="Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain.",
-        ), 409
+    saved = get_order_store().upsert(active_order_owner(), order)
     session[PENDING_CODE_KEY] = saved["code"]
-    return jsonify(ok=True, order=saved)
+    response_order = dict(saved)
+    if method_key == "qris":
+        response_order["qris_svg_url"] = url_for(
+            "checkout.order_qris_svg", code=saved["code"], v=qris_meta.get("qris_crc", "")
+        )
+        response_order["qris_png_url"] = url_for(
+            "checkout.order_qris_png", code=saved["code"], download=1, v=qris_meta.get("qris_crc", "")
+        )
+    return jsonify(ok=True, order=response_order)
+
+
+def _resolve_owner_qris_order(code: str) -> tuple[dict | None, str]:
+    order = get_order_store().find(active_order_owner(), code)
+    if not order or order.get("method_key") != "qris":
+        return None, ""
+    total_amount = int((order.get("totals") or {}).get("total", 0))
+    info = _build_qris_info(
+        total_amount,
+        order_code=order["code"],
+        existing_payload=str(order.get("qris_payload") or ""),
+    )
+    return order, info["payload"]
+
+
+@checkout_bp.get("/checkout/qris/<code>.svg")
+def order_qris_svg(code: str):
+    order, payload = _resolve_owner_qris_order(code)
+    if not order or not payload:
+        return jsonify(ok=False, error="QRIS pesanan tidak ditemukan."), 404
+    svg = render_qr_svg(
+        payload,
+        ec="M",
+        border=4,
+        size=200,
+        aria_label=f"QRIS Dinamis Pesanan {order['code']}",
+    )
+    resp = Response(svg, mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@checkout_bp.get("/checkout/qris/<code>.png")
+def order_qris_png(code: str):
+    order, payload = _resolve_owner_qris_order(code)
+    if not order or not payload:
+        return jsonify(ok=False, error="QRIS pesanan tidak ditemukan."), 404
+    png = render_qr_png(payload, ec="M", border=4, scale=6)
+    resp = Response(png, mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    if request.args.get("download") == "1":
+        safe_code = re.sub(r"[^A-Za-z0-9_-]", "", order["code"]) or "order"
+        resp.headers["Content-Disposition"] = f'attachment; filename="QRIS-{safe_code}.png"'
+    return resp
 
 
 @checkout_bp.post("/checkout/cancel")
@@ -779,7 +981,7 @@ def cancel_order():
             "buyer": {"name": (current_user() or {}).get("name", ""), "email": (current_user() or {}).get("email", "")},
             "method": "Belum selesai",
             "items": [item.to_dict() for item in items],
-            "totals": compute_totals(items),
+            "totals": compute_totals(items, is_ui_student=_is_ui_student()),
         })
     session.pop(PENDING_CODE_KEY, None)
     if request.is_json:
@@ -801,38 +1003,43 @@ def pay():
     merch_cart = MerchCart()
     merch_items = _reprice_merch(merch_cart.items())
     wants_json = request.is_json or "application/json" in request.headers.get("Accept", "")
+    shipping_address = None
     if checkout_mode == "merch":
         if not merch_items:
             if wants_json:
                 return jsonify(ok=False, error="Keranjang merchandise masih kosong."), 400
             return redirect(url_for("checkout.cart"))
+        shipping_address = AddressBook().active()
+        if not shipping_address:
+            if wants_json:
+                return jsonify(
+                    ok=False,
+                    error="Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman.",
+                    requires_address=True,
+                ), 400
+            return _render_checkout(
+                {"method": str(form_data.get("method") or "qris")},
+                {"address": "Tambahkan alamat pengiriman terlebih dahulu di Buku Alamat Pengiriman."},
+                status=400,
+                checkout_mode="merch",
+            )
     elif not items and not addons:
         if wants_json:
             return jsonify(ok=False, error="Keranjang masih kosong."), 400
         return redirect(url_for("checkout.cart"))
-    values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1)
+    user = current_user() or {}
+    values, errors = _validate(request.form, seats=len(items) if checkout_mode != "merch" else 1, user=user)
     if errors:
-        return _render_checkout(values, errors, status=400)
+        return _render_checkout(values, errors, status=400, checkout_mode=checkout_mode)
 
-    pending_code = session.get(PENDING_CODE_KEY)
+    pending_code = session.pop(PENDING_CODE_KEY, None)
     order_code = str(pending_code or f"TTKT-20261219-{secrets.randbelow(9000) + 1000}")
-    if checkout_mode != "merch" and items:
-        seat_keys = [booking_key_for_item(i) for i in items]
-        conflicts = get_order_store().find_booked_conflicts(seat_keys, exclude_order_code=order_code)
-        if conflicts:
-            msg = "Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain."
-            if wants_json:
-                return jsonify(ok=False, error=msg), 409
-            return _render_checkout(values, {"seat": msg}, status=409)
-    session.pop(PENDING_CODE_KEY, None)
     paid_at = datetime.now().strftime("%d %b %Y · %H.%M WIB")
     channel = _channel_meta(values["method"])
-    active_user = current_user() or {}
-    is_ui = bool(active_user.get("is_ui_student") or session.get("is_ui_student"))
     totals = (
         compute_merch_totals(merch_items, merch_cart.shipping_fee)
         if checkout_mode == "merch"
-        else compute_totals(items, addons, is_ui_student=is_ui)
+        else compute_totals(items, addons, is_ui_student=_is_ui_student())
     )
     order = {
         "code": order_code,
@@ -848,17 +1055,35 @@ def pay():
         "items": [item.to_dict() for item in items] if checkout_mode != "merch" else [],
         "addons": addons if checkout_mode != "merch" else [],
         "merch_items": merch_items if checkout_mode == "merch" else [],
-        "shipping_address": AddressBook().active() if checkout_mode == "merch" else None,
+        "shipping_address": shipping_address if checkout_mode == "merch" else None,
         "totals": totals,
         "viz_href": _stepper_viz_href(items),
     }
+    owner_key = active_order_owner()
+    sold_entries: list[tuple[str, str, str]] = []
+    if checkout_mode != "merch" and items:
+        locks = current_app.config.get("SEAT_LOCKS")
+        seat_owner = session.get(SEAT_OWNER_KEY)
+        if locks is not None:
+            for item in items:
+                holder = locks.holder(_lock_key_for_item(item))
+                if holder is not None and holder != seat_owner:
+                    msg = f"Kursi {item.seat_label} sedang dipilih pembeli lain."
+                    if wants_json:
+                        return jsonify(ok=False, error=msg), 409
+                    return _render_checkout(values, {"method": msg}, status=409)
+        sold_entries = [(_screening_key_for_item(item), item.venue_id, item.seat_id) for item in items]
     try:
-        get_order_store().upsert(active_order_owner(), order)
-    except SeatAlreadyBookedError:
-        msg = "Salah satu kursi yang kamu pilih sudah dibayar oleh pembeli lain. Silakan pilih kursi lain."
+        get_order_store().finalize_paid_order(
+            owner_key,
+            order,
+            sold_entries=sold_entries,
+            sold_store=_sold_seats(),
+        )
+    except SeatAlreadySoldError as exc:
         if wants_json:
-            return jsonify(ok=False, error=msg), 409
-        return _render_checkout(values, {"seat": msg}, status=409)
+            return jsonify(ok=False, error=str(exc)), 409
+        return _render_checkout(values, {"method": str(exc)}, status=409)
     session[ORDER_SESSION_KEY] = order_code
     if checkout_mode == "merch":
         merch_cart.clear()
@@ -871,7 +1096,8 @@ def pay():
 
 @checkout_bp.get("/checkout/ticket")
 def ticket():
-    raw_order = session.get(ORDER_SESSION_KEY)
+    requested_code = str(request.args.get("code") or "").strip()
+    raw_order = requested_code or session.get(ORDER_SESSION_KEY)
     order = None
     if isinstance(raw_order, dict):
         order = raw_order
@@ -879,8 +1105,11 @@ def ticket():
         order = get_order_store().find(active_order_owner(), raw_order)
     if not order:
         if not current_user():
-            return redirect(url_for("checkout.cart", auth="required", next=url_for("checkout.ticket")))
+            next_here = request.full_path.rstrip("?")
+            return redirect(url_for("checkout.cart", auth="required", next=next_here))
         return redirect(url_for("checkout.cart"))
+    if order.get("status") and order.get("status") != "PAID":
+        return redirect(url_for("checkout.profile", tab="pending"))
     tickets = _build_tickets(order)
     parsed_items = [t["item"] for t in tickets]
     return render_template(
@@ -892,6 +1121,7 @@ def ticket():
         shipping_address=order.get("shipping_address"),
         stepper_viz_href=_stepper_viz_href(parsed_items),
         crowd_guide=_concert_crowd_guide(tickets),
+        from_profile=(request.args.get("from") == "profile"),
     )
 
 
@@ -909,6 +1139,22 @@ def profile():
         enriched["tickets"] = _build_tickets(entry)
         if entry.get("status") == "PENDING":
             enriched["remaining_seconds"] = max(0, int(float(entry.get("expires_ts", now_ts)) - now_ts))
+            if entry.get("method_key") == "qris":
+                qris_info = _build_qris_info(
+                    int((entry.get("totals") or {}).get("total", 0)),
+                    order_code=entry["code"],
+                    existing_payload=str(entry.get("qris_payload") or ""),
+                )
+                enriched["qris_payload"] = qris_info["payload"]
+                enriched["qris_nmid"] = qris_info["nmid"]
+                enriched["qris_merchant"] = qris_info["merchant_name"]
+                enriched["qris_city"] = qris_info["merchant_city"]
+                enriched["qris_svg_url"] = url_for(
+                    "checkout.order_qris_svg", code=entry["code"], v=qris_info["crc"]
+                )
+                enriched["qris_png_url"] = url_for(
+                    "checkout.order_qris_png", code=entry["code"], download=1, v=qris_info["crc"]
+                )
             pending_orders.append(enriched)
         elif entry.get("status") == "PAID":
             completed_orders.append(enriched)
@@ -918,16 +1164,21 @@ def profile():
     if active_tab not in ("pending", "completed", "cancelled", "account", "addresses"):
         active_tab = "pending"
     addr_book = AddressBook()
-    return render_template(
-        "checkout/profile.html",
-        user=user,
-        active_tab=active_tab,
-        pending_orders=pending_orders,
-        completed_orders=completed_orders,
-        cancelled_orders=cancelled_orders,
-        addresses=addr_book.list(),
-        active_address=addr_book.active(),
+    resp = make_response(
+        render_template(
+            "checkout/profile.html",
+            user=user,
+            active_tab=active_tab,
+            pending_orders=pending_orders,
+            completed_orders=completed_orders,
+            cancelled_orders=cancelled_orders,
+            addresses=addr_book.list(),
+            active_address=addr_book.active(),
+        )
     )
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    resp.headers["Vary"] = "Cookie"
+    return resp
 
 
 @checkout_bp.get("/profile/resume/<code>")
@@ -944,10 +1195,14 @@ def resume_order(code: str):
     if not owner:
         owner = secrets.token_hex(16)
         session[SEAT_OWNER_KEY] = owner
+    sold_store = _sold_seats()
+    remaining_ttl = max(60.0, float(order.get("expires_ts", time.time() + PENDING_PAYMENT_SECONDS)) - time.time())
     for raw in order.get("items", []):
         item = CartItem.from_dict(raw)
+        if sold_store.is_sold(_screening_key_for_item(item), item.seat_id):
+            continue
         if locks:
-            locks.acquire(item.key, owner)
+            locks.acquire(_lock_key_for_item(item), owner, ttl_seconds=remaining_ttl)
         cart.add(item)
     session[PENDING_CODE_KEY] = order["code"]
     return redirect(url_for("checkout.index"))

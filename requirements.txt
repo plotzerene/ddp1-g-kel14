@@ -1,6 +1,8 @@
-# Dependensi inti web & PostgreSQL (Vercel Serverless < 250 MB)
+# Dependensi inti pure-Python (Vercel Serverless < 250 MB; tanpa native wheel berat)
+# Koneksi Turso Cloud di serverless menggunakan Hrana HTTP v2 lewat `requests`.
+# Untuk mode VPS Embedded Replica (TURSO_EMBEDDED_REPLICA=1), pasang juga:
+#   pip install -r requirements-replica.txt
 Flask>=3.0,<4
 python-dotenv>=1.0
 certifi
 requests>=2.31
-psycopg2-binary>=2.9,<3

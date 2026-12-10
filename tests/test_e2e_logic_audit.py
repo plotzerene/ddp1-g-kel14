@@ -9,12 +9,10 @@ import pytest
 
 from app import create_app
 from app.assets_sync import asset_url, sync_reference_assets
+from app.db import make_screening_key, transaction
 from app.shared_state import (
-    CART_SESSION_KEY,
     CartItem,
-    booking_key_for_item,
     get_order_store,
-    make_booking_seat_key,
 )
 from engines.catalog_engine import display_rating, movies_by_status
 
@@ -22,13 +20,12 @@ from engines.catalog_engine import display_rating, movies_by_status
 @pytest.fixture()
 def app_ctx(tmp_path):
     db_file = str(tmp_path / "e2e_audit.db")
-    app = create_app()
-    app.config.update(
-        TESTING=True,
-        DATABASE_PATH=db_file,
-        DATABASE=db_file,
-        SECRET_KEY="audit-test-secret",
-    )
+    app = create_app({
+        "TESTING": True,
+        "DATABASE_PATH": db_file,
+        "DATABASE": db_file,
+        "SECRET_KEY": "audit-test-secret",
+    })
     return app
 
 
@@ -323,20 +320,28 @@ def test_flow4_composite_seat_key_and_anti_double_booking(app_ctx):
     assert r_add_b_same.status_code == 409
 
     # Simulasi race condition / tampering: User B memaksa POST /checkout/pay untuk kursi C5 yang sama
-    with user_b.session_transaction() as sess:
-        sess[CART_SESSION_KEY] = [CartItem(
-            event_id="sore",
-            venue_id="xxi-regular",
-            venue_name="SORE · Regular 2D",
-            seat_id="C5",
-            seat_label="Baris C · Kursi 5",
-            category="Regular 2D",
-            price=50_000,
-            pov={"cinema_name": sched_1["cinema"], "show_date": sched_1["date"], "show_time": sched_1["time"]},
-        ).to_dict()]
+    import json, time
+    skey = make_screening_key("xxi-regular", "sore", sched_1["cinema"], sched_1["date"], sched_1["time"])
+    tampered_item = CartItem(
+        event_id="sore",
+        venue_id="xxi-regular",
+        venue_name="SORE · Regular 2D",
+        seat_id="C5",
+        seat_label="Baris C · Kursi 5",
+        category="Regular 2D",
+        price=50_000,
+        pov={"cinema_name": sched_1["cinema"], "show_date": sched_1["date"], "show_time": sched_1["time"]},
+        screening_key=skey,
+    )
+    with transaction(app_ctx.config["DATABASE_PATH"]) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO cart_items (owner_key, item_key, screening_key, payload_json, position, updated_at) "
+            "VALUES (?, ?, ?, ?, 0, ?)",
+            ("user:userb_seat@example.com", tampered_item.key, skey, json.dumps(tampered_item.to_dict()), time.time()),
+        )
     r_forced_pay = user_b.post(
         "/checkout/pay",
-        data={"name": "User B", "email": "userb_seat@example.com", "method": "qris"},
+        data={"method": "qris"},
         headers={"Accept": "application/json"},
     )
     assert r_forced_pay.status_code == 409
@@ -365,21 +370,27 @@ def test_flow5_anti_price_tampering_empty_cart_and_anti_idor(app_ctx):
     )
     assert r_empty.status_code == 400
 
-    # Tampering harga di session menjadi 0 / negatif -> server wajib hitung ulang harga resmi (50.000 + 3.000 admin = 53.000)
-    with user_a.session_transaction() as sess:
-        sess[CART_SESSION_KEY] = [CartItem(
-            event_id="sore",
-            venue_id="xxi-regular",
-            venue_name="SORE · Regular 2D",
-            seat_id="D4",
-            seat_label="Baris D · Kursi 4",
-            category="Regular 2D",
-            price=-99999,
-            pov={"cinema_name": "AGORA MALL XXI", "show_date": "Sabtu, 14 Nov 2026", "show_time": "19:00 WIB"},
-        ).to_dict()]
+    # Tampering harga di DB/keranjang menjadi negatif -> server wajib hitung ulang harga resmi (50.000 + 3.000 admin = 53.000)
+    import json, time
+    skey_d4 = make_screening_key("xxi-regular", "sore", "AGORA MALL XXI", "Sabtu, 14 Nov 2026", "19:00 WIB")
+    tampered_d4 = CartItem(
+        event_id="sore",
+        venue_id="xxi-regular",
+        venue_name="SORE · Regular 2D",
+        seat_id="D4",
+        seat_label="Baris D · Kursi 4",
+        category="Regular 2D",
+        price=-99999,
+        pov={"cinema_name": "AGORA MALL XXI", "show_date": "Sabtu, 14 Nov 2026", "show_time": "19:00 WIB"},
+        screening_key=skey_d4,
+    )
+    with transaction(app_ctx.config["DATABASE_PATH"]) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO cart_items (owner_key, item_key, screening_key, payload_json, position, updated_at) "
+            "VALUES (?, ?, ?, ?, 0, ?)",
+            ("user:buyer_a@example.com", tampered_d4.key, skey_d4, json.dumps(tampered_d4.to_dict()), time.time()),
+        )
     r_pending = user_a.post("/checkout/pending", json={
-        "name": "Buyer A",
-        "email": "buyer_a@example.com",
         "method": "qris",
         "price": 0,
         "total": 0,

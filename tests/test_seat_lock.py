@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import threading
 import unittest
 
@@ -109,7 +111,10 @@ class CartLockIntegrationTests(unittest.TestCase):
     REMOVE = {"venue_id": "xxi-imax", "seat_id": "D11"}
 
     def setUp(self):
-        self.app = create_app()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        db_path = os.path.join(self._tmp.name, "seat_lock.db")
+        self.app = create_app({"TESTING": True, "DATABASE_PATH": db_path})
         self.buyer = self.app.test_client()
         self.other = self.app.test_client()
 
