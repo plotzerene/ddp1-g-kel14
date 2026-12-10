@@ -584,6 +584,10 @@ class TursoHranaEndToEndTests(unittest.TestCase):
         self.assertEqual(st["city"], "SURABAYA")
 
     def test_libsql_replica_adapter_wraps_rows_transactions_and_errors(self):
+        import importlib.util
+
+        if importlib.util.find_spec("libsql") is None:
+            self.skipTest("Paket opsional libsql tidak terpasang (hanya untuk mode VPS Embedded Replica).")
         import libsql
 
         replica_file = os.path.join(self._tmp.name, "replica_adapter.db")

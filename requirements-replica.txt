@@ -1,0 +1,4 @@
+# Opsional (khusus VPS single-node dengan TURSO_EMBEDDED_REPLICA=1).
+# Tidak diperlukan untuk Vercel Serverless (memakai Hrana HTTP v2 lewat requests).
+-r requirements.txt
+libsql>=0.1.11

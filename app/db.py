@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -61,6 +62,14 @@ def _parse_optional_float(value: Any) -> float | None:
     return parsed if parsed > 0 else None
 
 
+def is_serverless_env() -> bool:
+    """True saat berjalan di Vercel Serverless atau AWS Lambda (filesystem aplikasi read-only)."""
+    return bool(
+        str(os.environ.get("VERCEL") or "").strip()
+        or str(os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or "").strip()
+    )
+
+
 def _resolve_local_db_path(app=None) -> str:
     if app is not None:
         for key in ("DATABASE_PATH", "DATABASE", "DB_PATH", "SQLITE_DB"):
@@ -70,6 +79,8 @@ def _resolve_local_db_path(app=None) -> str:
     env_path = os.environ.get("TIKETPOV_DATABASE_PATH") or os.environ.get("DATABASE_PATH")
     if env_path and not is_turso_url(env_path):
         return env_path
+    if is_serverless_env():
+        return os.path.join(tempfile.gettempdir(), "titiket.db")
     if app is not None and getattr(app, "instance_path", None):
         return os.path.join(app.instance_path, "titiket.db")
     return DEFAULT_DB_REL
@@ -116,7 +127,7 @@ def resolve_db_config(app=None) -> DatabaseConfig:
         if app is not None and "TURSO_EMBEDDED_REPLICA" in app.config:
             embedded = _parse_bool(app.config.get("TURSO_EMBEDDED_REPLICA"))
         else:
-            embedded = False if testing else _parse_bool(os.environ.get("TURSO_EMBEDDED_REPLICA"))
+            embedded = False if (testing or is_serverless_env()) else _parse_bool(os.environ.get("TURSO_EMBEDDED_REPLICA"))
 
         if app is not None and "TURSO_SYNC_INTERVAL" in app.config:
             sync_interval = _parse_optional_float(app.config.get("TURSO_SYNC_INTERVAL"))
@@ -180,8 +191,11 @@ def connect_sqlite(db_path: DbTarget) -> Any:
     conn.execute("PRAGMA busy_timeout = 10000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     if cfg.local_path != ":memory:":
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+        except sqlite3.OperationalError:
+            pass
     return conn
 
 
@@ -495,11 +509,13 @@ def make_screening_key(
 class SoldSeatStore:
     """Penyimpan kursi terjual di SQLite/Turso agar pembelian bertahan lintas restart & mencegah double-booking."""
 
-    def __init__(self, db_path: DbTarget) -> None:
+    def __init__(self, db_path: DbTarget, *, defer_init: bool = False) -> None:
         self.db_path = db_path
-        init_db(db_path)
+        if not defer_init:
+            init_db(db_path)
 
     def is_sold(self, screening_key: str, seat_id: str) -> bool:
+        init_db(self.db_path)
         with get_connection(self.db_path) as conn:
             row = conn.execute(
                 "SELECT 1 FROM sold_seats WHERE screening_key = ? AND seat_id = ?",
@@ -508,6 +524,7 @@ class SoldSeatStore:
             return row is not None
 
     def sold_set(self, screening_key: str) -> set[str]:
+        init_db(self.db_path)
         with get_connection(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT seat_id FROM sold_seats WHERE screening_key = ?",

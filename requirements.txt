@@ -1,10 +1,8 @@
-# Dependensi inti web, OAuth/CAS, & Turso.tech libSQL (Vercel Serverless < 250 MB)
+# Dependensi inti pure-Python (Vercel Serverless < 250 MB; tanpa native wheel berat)
+# Koneksi Turso Cloud di serverless menggunakan Hrana HTTP v2 lewat `requests`.
+# Untuk mode VPS Embedded Replica (TURSO_EMBEDDED_REPLICA=1), pasang juga:
+#   pip install -r requirements-replica.txt
 Flask>=3.0,<4
 python-dotenv>=1.0
 certifi
-
-# Validasi tiket SSO UI (CAS 2.0), Google OAuth 2.0, & klien HTTP Turso Hrana v2
 requests>=2.31
-
-# Opsional untuk mode Embedded Replica Turso (TURSO_EMBEDDED_REPLICA=1)
-libsql>=0.1.11

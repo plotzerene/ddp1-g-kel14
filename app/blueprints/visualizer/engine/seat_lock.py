@@ -30,6 +30,8 @@ class SeatLockStore:
         ttl_seconds: float = LOCK_SECONDS,
         clock: Callable[[], float] | None = None,
         db_path: str | None = None,
+        *,
+        defer_init: bool = False,
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds harus lebih dari 0.")
@@ -41,7 +43,7 @@ class SeatLockStore:
             self._clock = time.time if db_path else time.monotonic
         self._locks: dict[str, tuple[str, float]] = {}
         self._guard = threading.Lock()
-        if self.db_path:
+        if self.db_path and not defer_init:
             init_db(self.db_path)
 
     def _purge_locked(self) -> int:

@@ -188,3 +188,85 @@ def test_vercel_entrypoint_imports_cleanly(monkeypatch):
     importlib.reload(vercel_entry)
     assert vercel_entry.app is not None
     assert hasattr(vercel_entry.app, "wsgi_app")
+
+
+def test_vercel_readonly_filesystem_boots_and_serves_all_pages(monkeypatch, tmp_path):
+    """Simulasi Vercel Serverless: /var/task read-only & tanpa TURSO_DATABASE_URL tetap jalan lewat /tmp."""
+    import os
+    import stat
+    import tempfile
+    from pathlib import Path
+    from app.db import reset_init_cache
+
+    ro_dir = tmp_path / "readonly_task"
+    ro_dir.mkdir()
+    os.chmod(ro_dir, stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+        monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+        monkeypatch.delenv("TIKETPOV_DATABASE_PATH", raising=False)
+        monkeypatch.delenv("DATABASE_PATH", raising=False)
+        monkeypatch.chdir(ro_dir)
+        reset_init_cache()
+
+        app = create_app()
+        cfg = resolve_db_config(app)
+        assert cfg.backend == "sqlite"
+        assert cfg.local_path.startswith(tempfile.gettempdir())
+
+        with app.test_client() as client:
+            for path in (
+                "/",
+                "/home",
+                "/intro",
+                "/onboarding",
+                "/promo",
+                "/movie/sore",
+                "/visualizer/studio/xxi-regular",
+                "/cart",
+                "/checkout/",
+                "/pesanan",
+                "/qris",
+                "/healthz",
+            ):
+                resp = client.get(path)
+                assert resp.status_code == 200, f"{path} returned {resp.status_code}"
+                resp.close()
+    finally:
+        os.chmod(ro_dir, stat.S_IRWXU)
+        reset_init_cache()
+
+
+def test_vercel_unreachable_turso_does_not_crash_wsgi_import_and_healthz_reports_degraded(monkeypatch):
+    """Jika Turso gagal saat cold-start Vercel, WSGI tetap boot agar /healthz bisa melaporkan error jelas."""
+    from app.db import reset_init_cache
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("TURSO_DATABASE_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "")
+    reset_init_cache()
+    try:
+        app = create_app()
+        with app.test_client() as client:
+            hz = client.get("/healthz")
+            assert hz.status_code == 503
+            body = hz.get_json()
+            assert body["status"] == "degraded"
+            assert body["database"]["backend"] == "turso-http"
+            assert body["database"]["ok"] is False
+    finally:
+        reset_init_cache()
+
+
+def test_requirements_txt_is_pure_python_for_vercel():
+    from pathlib import Path
+
+    reqs = (Path(__file__).resolve().parents[1] / "requirements.txt").read_text(encoding="utf-8")
+    active_lines = [
+        line.strip().lower()
+        for line in reqs.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert not any(line.startswith("libsql") for line in active_lines)
+    assert not any(line.startswith("psycopg2") for line in active_lines)

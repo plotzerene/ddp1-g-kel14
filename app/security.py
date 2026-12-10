@@ -10,7 +10,7 @@ from typing import Callable
 
 from flask import Flask, current_app, jsonify, render_template, request, session
 
-from .db import init_db, resolve_db_path, transaction
+from .db import init_db, is_serverless_env, resolve_db_path, transaction
 
 DEV_SECRET_KEY = "dev-ddp1-ganti-sebelum-deploy"
 CSRF_SESSION_KEY = "_csrf_token"
@@ -126,13 +126,21 @@ def verify_csrf_request() -> bool:
 class SqliteRateLimiter:
     """Fixed-window rate limiter atomik berbasis SQLite WAL (aman untuk multi-worker)."""
 
-    def __init__(self, db_path: str, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        db_path: str,
+        clock: Callable[[], float] = time.time,
+        *,
+        defer_init: bool = False,
+    ) -> None:
         self.db_path = db_path
         self._clock = clock
-        init_db(db_path)
+        if not defer_init:
+            init_db(db_path)
 
     def hit(self, bucket_key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
         """Catat 1 permintaan. Mengembalikan `(allowed, retry_after_seconds)`."""
+        init_db(self.db_path)
         now = float(self._clock())
         with transaction(self.db_path) as conn:
             conn.execute("DELETE FROM rate_limits WHERE reset_at <= ?", (now,))
@@ -196,7 +204,7 @@ def init_security(app: Flask, explicit_config: dict | None = None) -> None:
     app.config.setdefault("RATELIMIT_ENABLED", not testing)
 
     db_path = resolve_db_path(app)
-    app.config.setdefault("RATE_LIMITER", SqliteRateLimiter(db_path))
+    app.config.setdefault("RATE_LIMITER", SqliteRateLimiter(db_path, defer_init=is_serverless_env()))
 
     app.jinja_env.globals["csrf_token"] = get_csrf_token
 

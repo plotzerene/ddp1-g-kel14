@@ -454,11 +454,11 @@ def active_order_owner() -> str:
 class OrderStore:
     """Penyimpan daftar pesanan persisten di SQLite (dengan fallback memori bila `db_path=None`)."""
 
-    def __init__(self, db_path: str | None = None) -> None:
+    def __init__(self, db_path: str | None = None, *, defer_init: bool = False) -> None:
         self.db_path = db_path
         self._guard = threading.Lock()
         self._orders: dict[str, list[dict[str, Any]]] = {}
-        if self.db_path:
+        if self.db_path and not defer_init:
             init_db(self.db_path)
 
     @staticmethod

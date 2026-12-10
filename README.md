@@ -124,8 +124,8 @@ Akses aplikasi di `http://localhost:5000` (health check database di `GET /health
 
 Aplikasi mendukung dua mode Turso melalui [`engines/turso_client.py`](engines/turso_client.py) dan [`app/db.py`](app/db.py):
 
-1. **Direct Hrana HTTP v2 Pipeline (default, `TURSO_EMBEDDED_REPLICA=0`)** — ideal untuk Vercel Serverless, container multi-worker, dan deployment stateless tanpa C-extension native.
-2. **Embedded Replica (`TURSO_EMBEDDED_REPLICA=1`)** — ideal untuk VPS single-node dengan pembacaan lokal sub-milidetik dan sinkronisasi latar ke Turso Cloud (`libsql`).
+1. **Direct Hrana HTTP v2 Pipeline (default, `TURSO_EMBEDDED_REPLICA=0`)** — ideal untuk Vercel Serverless, container multi-worker, dan deployment stateless (100% pure-Python lewat `requests`).
+2. **Embedded Replica (`TURSO_EMBEDDED_REPLICA=1`)** — ideal untuk VPS single-node dengan pembacaan lokal sub-milidetik dan sinkronisasi latar ke Turso Cloud (pasang dependensi opsional: `pip install -r requirements-replica.txt`).
 
 Utilitas CLI [`scripts/turso_setup.py`](scripts/turso_setup.py) tersedia untuk inisialisasi, verifikasi, dan migrasi data:
 

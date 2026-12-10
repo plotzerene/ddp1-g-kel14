@@ -13,12 +13,23 @@ TiketPOV — pemesanan tiket dengan visualizer POV 3D (proyek DDP 1).
 from __future__ import annotations
 
 import os
+import sqlite3
+import tempfile
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request, session, url_for
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
-from .db import SoldSeatStore, check_db_health, init_db, resolve_db_config, resolve_db_path
+from .db import (
+    DatabaseError,
+    SoldSeatStore,
+    TursoConfigError,
+    check_db_health,
+    init_db,
+    is_serverless_env,
+    resolve_db_config,
+    resolve_db_path,
+)
 from .security import DEV_SECRET_KEY, init_security
 from .shared_state import (
     Cart,
@@ -33,7 +44,11 @@ from .shared_state import (
 
 def create_app(config: dict | None = None) -> Flask:
     load_dotenv()
-    app = Flask(__name__)
+    serverless = is_serverless_env()
+    flask_kwargs: dict = {}
+    if serverless:
+        flask_kwargs["instance_path"] = os.path.join(tempfile.gettempdir(), "titiket-instance")
+    app = Flask(__name__, **flask_kwargs)
     app.config.update(
         SECRET_KEY=os.environ.get("TIKETPOV_SECRET_KEY") or os.environ.get("SECRET_KEY") or DEV_SECRET_KEY,
         MAX_CONTENT_LENGTH=4 * 1024 * 1024,
@@ -49,14 +64,20 @@ def create_app(config: dict | None = None) -> Flask:
     app.config["DATABASE_CONFIG"] = db_config
     db_target = resolve_db_path(app)
     app.config["DATABASE_PATH"] = db_config.local_path if db_config.backend == "sqlite" else db_config.redacted_target
-    init_db(db_target)
+    if serverless:
+        try:
+            init_db(db_target)
+        except (sqlite3.Error, DatabaseError, TursoConfigError, OSError) as exc:
+            app.logger.error("Inisialisasi database saat cold-start serverless gagal (akan dicoba ulang lazy): %s", exc)
+    else:
+        init_db(db_target)
     init_security(app, config)
 
     from .blueprints.visualizer.engine.seat_lock import SeatLockStore
 
-    app.config.setdefault("SEAT_LOCKS", SeatLockStore(db_path=db_target))
-    app.config.setdefault("ORDERS_STORE", OrderStore(db_path=db_target))
-    app.config.setdefault("SOLD_SEATS", SoldSeatStore(db_target))
+    app.config.setdefault("SEAT_LOCKS", SeatLockStore(db_path=db_target, defer_init=serverless))
+    app.config.setdefault("ORDERS_STORE", OrderStore(db_path=db_target, defer_init=serverless))
+    app.config.setdefault("SOLD_SEATS", SoldSeatStore(db_target, defer_init=serverless))
     app.logger.info("Database aktif: backend=%s target=%s", db_config.backend, db_config.redacted_target)
 
     report = sync_reference_assets()
