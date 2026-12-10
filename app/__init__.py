@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request, url_for
 
 from .assets_sync import POSTER_FALLBACK_REL, asset_url, sync_reference_assets
-from .db import SoldSeatStore, init_db, resolve_db_path
+from .db import SoldSeatStore, check_db_health, init_db, resolve_db_config, resolve_db_path
 from .security import DEV_SECRET_KEY, init_security
 from .shared_state import (
     Cart,
@@ -40,16 +40,19 @@ def create_app(config: dict | None = None) -> Flask:
     if config:
         app.config.update(config)
 
-    db_path = resolve_db_path(app)
-    app.config["DATABASE_PATH"] = db_path
-    init_db(db_path)
+    db_config = resolve_db_config(app)
+    app.config["DATABASE_CONFIG"] = db_config
+    db_target = resolve_db_path(app)
+    app.config["DATABASE_PATH"] = db_config.local_path if db_config.backend == "sqlite" else db_config.redacted_target
+    init_db(db_target)
     init_security(app, config)
 
     from .blueprints.visualizer.engine.seat_lock import SeatLockStore
 
-    app.config.setdefault("SEAT_LOCKS", SeatLockStore(db_path=db_path))
-    app.config.setdefault("ORDERS_STORE", OrderStore(db_path=db_path))
-    app.config.setdefault("SOLD_SEATS", SoldSeatStore(db_path=db_path))
+    app.config.setdefault("SEAT_LOCKS", SeatLockStore(db_path=db_target))
+    app.config.setdefault("ORDERS_STORE", OrderStore(db_path=db_target))
+    app.config.setdefault("SOLD_SEATS", SoldSeatStore(db_target))
+    app.logger.info("Database aktif: backend=%s target=%s", db_config.backend, db_config.redacted_target)
 
     report = sync_reference_assets()
     app.config["ASSET_REPORT"] = report
@@ -110,6 +113,12 @@ def create_app(config: dict | None = None) -> Flask:
             "is_authenticated": bool(user),
             "is_guest_checkout": is_guest_checkout(),
         }
+
+    @app.get("/healthz")
+    def healthz():
+        db_status = check_db_health(resolve_db_path(app))
+        code = 200 if db_status.get("ok") else 503
+        return jsonify(status="ok" if code == 200 else "degraded", database=db_status), code
 
     @app.errorhandler(404)
     def not_found(error):

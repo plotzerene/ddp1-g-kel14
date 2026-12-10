@@ -10,7 +10,7 @@ import sqlite3
 import time
 from urllib.parse import urlencode, urlsplit
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, has_app_context, jsonify, redirect, render_template, request, session, url_for
 
 from engines import cas_sso, google_oauth
 from engines.auth_engine import AuthError, AuthManager, EmailTakenError
@@ -34,27 +34,9 @@ GOOGLE_LOGIN_TTL_SECONDS = 600.0
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _get_db_paths() -> list[str]:
-    paths = []
-    try:
-        if current_app:
-            for k in ["DATABASE_PATH", "DATABASE", "DB_PATH", "SQLITE_DB"]:
-                v = current_app.config.get(k)
-                if v and isinstance(v, str) and v not in paths:
-                    paths.append(v)
-    except Exception:
-        pass
-    resolved = resolve_db_path(current_app if current_app else None)
-    if resolved and resolved not in paths:
-        paths.append(resolved)
-    if "instance/titiket.db" not in paths:
-        paths.append("instance/titiket.db")
-    return paths
-
-
 def get_auth_manager() -> AuthManager:
-    paths = _get_db_paths()
-    return AuthManager(paths[0])
+    target = resolve_db_path(current_app if has_app_context() else None)
+    return AuthManager(target)
 
 
 def _clear_auth_session() -> None:

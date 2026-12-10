@@ -17,9 +17,11 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Any, Optional
 
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from app.db import DbTarget, get_connection as db_get_connection, init_db as db_init_db, transaction as db_transaction
 
 
 class AuthError(Exception):
@@ -45,73 +47,29 @@ STUDENT_DISCOUNT_RATE = 0.15
 
 
 class AuthManager:
-    """Pengelola akun dengan SQLite database (WAL mode)."""
+    """Pengelola akun terpadu di atas SQLite WAL lokal maupun Turso (libSQL)."""
 
-    def __init__(self, db_path: str) -> None:
+    def __init__(self, db_path: DbTarget) -> None:
         self.db_path = db_path
-        db_dir = os.path.dirname(self.db_path)
-        if db_dir and not os.path.exists(db_dir):
-            os.makedirs(db_dir, exist_ok=True)
         self._init_db()
 
     @contextmanager
     def _get_connection(self):
-        """Context manager yang menjamin koneksi SQLite (WAL mode) selalu ditutup."""
-        conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 10000;")
-        conn.execute("PRAGMA foreign_keys = ON;")
-        if self.db_path != ":memory:":
-            conn.execute("PRAGMA journal_mode = WAL;")
-            conn.execute("PRAGMA synchronous = NORMAL;")
-        try:
+        """Context manager koneksi baca/tulis (lokal SQLite WAL atau Turso)."""
+        with db_get_connection(self.db_path) as conn:
             yield conn
-        finally:
-            conn.close()
+
+    @contextmanager
+    def _transaction(self):
+        """Context manager transaksi atomik (`BEGIN IMMEDIATE`) di SQLite maupun Turso."""
+        with db_transaction(self.db_path) as conn:
+            yield conn
 
     def _init_db(self) -> None:
-        """Inisialisasi & migrasi ringan tabel users dan password_reset_tokens di SQLite."""
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    full_name TEXT NOT NULL,
-                    npm TEXT,
-                    is_ui_student BOOLEAN DEFAULT 0,
-                    google_sub TEXT,
-                    has_local_password BOOLEAN DEFAULT 1,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cursor.execute("PRAGMA table_info(users)")
-            existing_cols = {row[1] for row in cursor.fetchall()}
-            if "google_sub" not in existing_cols:
-                cursor.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
-            if "has_local_password" not in existing_cols:
-                cursor.execute("ALTER TABLE users ADD COLUMN has_local_password BOOLEAN DEFAULT 1")
-                cursor.execute(
-                    "UPDATE users SET has_local_password = 0 "
-                    "WHERE is_ui_student = 1 OR LOWER(email) LIKE '%@google.auth'"
-                )
-            cursor.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub "
-                "ON users(google_sub) WHERE google_sub IS NOT NULL"
-            )
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS password_reset_tokens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL,
-                    token TEXT UNIQUE NOT NULL,
-                    expires_at TIMESTAMP NOT NULL,
-                    used BOOLEAN DEFAULT 0
-                )
-            """)
-            conn.commit()
+        """Inisialisasi & migrasi ringan tabel users dan password_reset_tokens."""
+        db_init_db(self.db_path)
 
-    def _row_has_local_password(self, row: sqlite3.Row) -> bool:
+    def _row_has_local_password(self, row: Any) -> bool:
         keys = set(row.keys())
         if "has_local_password" in keys and row["has_local_password"] is not None:
             return bool(row["has_local_password"])
@@ -135,7 +93,7 @@ class AuthManager:
         if len(password) < 8:
             raise AuthError("Kata sandi minimal harus 8 karakter.")
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM users WHERE LOWER(email) = ?", (clean_email,))
             if cursor.fetchone():
@@ -146,7 +104,6 @@ class AuthManager:
                 INSERT INTO users (email, password_hash, full_name, npm, is_ui_student, has_local_password)
                 VALUES (?, ?, ?, ?, 0, 1)
             """, (clean_email, hashed_pwd, clean_name, npm))
-            conn.commit()
             user_id = cursor.lastrowid
 
         return User(
@@ -220,7 +177,7 @@ class AuthManager:
         clean_name = " ".join((name or "").split())[:80]
         fallback_name = re.sub(r"[._-]+", " ", clean_email.split("@", 1)[0]).title() or "Pengguna Google"
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
 
             # 1. Cari lewat subject ID stabil Google (`google_sub`).
@@ -256,7 +213,6 @@ class AuthManager:
                             "UPDATE users SET email = ?, full_name = ?, is_ui_student = ? WHERE id = ?",
                             (resolved_email, resolved_name, 1 if is_ui else int(bool(row["is_ui_student"])), row["id"]),
                         )
-                    conn.commit()
                 return User(
                     user_id=row["id"],
                     email=resolved_email,
@@ -281,7 +237,6 @@ class AuthManager:
                         "password_hash = ?, has_local_password = 0 WHERE id = ?",
                         (clean_sub, resolved_name, unusable_password, row["id"]),
                     )
-                    conn.commit()
                     return User(
                         user_id=row["id"],
                         email=row["email"],
@@ -293,7 +248,6 @@ class AuthManager:
                     "UPDATE users SET google_sub = ?, full_name = ? WHERE id = ?",
                     (clean_sub, resolved_name, row["id"]),
                 )
-                conn.commit()
                 return User(
                     user_id=row["id"],
                     email=row["email"],
@@ -313,7 +267,6 @@ class AuthManager:
                 """,
                 (clean_email, unusable_password, resolved_name, 1 if is_ui else 0, clean_sub),
             )
-            conn.commit()
             return User(
                 user_id=cursor.lastrowid,
                 email=clean_email,
@@ -336,7 +289,7 @@ class AuthManager:
         display_name = re.sub(r"[._-]+", " ", username).title()
         unusable_password = generate_password_hash(secrets.token_urlsafe(32))
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (email,))
             row = cursor.fetchone()
@@ -346,7 +299,6 @@ class AuthManager:
                     INSERT INTO users (email, password_hash, full_name, is_ui_student, has_local_password)
                     VALUES (?, ?, ?, 1, 0)
                 """, (email, unusable_password, display_name))
-                conn.commit()
                 return User(
                     user_id=cursor.lastrowid,
                     email=email,
@@ -361,7 +313,6 @@ class AuthManager:
                     "UPDATE users SET is_ui_student = 1, password_hash = ?, has_local_password = 0 WHERE id = ?",
                     (unusable_password, row["id"]),
                 )
-                conn.commit()
 
             return User(
                 user_id=row["id"],
@@ -383,7 +334,7 @@ class AuthManager:
         if self.verify_google_email(clean_email):
             raise AuthError("Akun Google tidak memakai kata sandi lokal. Masuk lewat tombol Google.")
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean_email,))
             row = cursor.fetchone()
@@ -399,7 +350,6 @@ class AuthManager:
                 INSERT INTO password_reset_tokens (email, token, expires_at, used)
                 VALUES (?, ?, ?, 0)
             """, (clean_email, token, expires_at))
-            conn.commit()
 
         return token
 
@@ -409,7 +359,7 @@ class AuthManager:
 
         now = datetime.now()
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT id, email, expires_at FROM password_reset_tokens
@@ -430,7 +380,6 @@ class AuthManager:
                 (hashed_pwd, row["email"].lower()),
             )
             cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
-            conn.commit()
 
         return True
 
@@ -439,7 +388,7 @@ class AuthManager:
         if len(new_password) < 8:
             raise AuthError("Kata sandi baru minimal 8 karakter.")
 
-        with self._get_connection() as conn:
+        with self._transaction() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
             row = cursor.fetchone()
@@ -463,4 +412,3 @@ class AuthManager:
 
             new_hash = generate_password_hash(new_password)
             cursor.execute(f"UPDATE users SET {pwd_col} = ? WHERE id = ?", (new_hash, user_id))
-            conn.commit()

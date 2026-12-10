@@ -20,6 +20,30 @@ Buka alamat yang tercetak di terminal, biasanya `http://127.0.0.1:5000`. Di macO
 dipakai AirPlay Receiver, jadi `run.py` otomatis pindah ke port kosong berikutnya
 (atau `PORT=8000 python run.py`).
 
+## Database (SQLite Lokal & Turso.tech)
+
+Secara default aplikasi memakai SQLite WAL lokal (`instance/titiket.db`). Untuk produksi atau deployment multi-worker, aplikasi mendukung **Turso.tech (libSQL)** baik lewat **Hrana HTTP v2** (langsung ke Turso Cloud, default) maupun **Embedded Replica** (`libsql`):
+
+```bash
+# 1. Buat database & token di Turso CLI (https://turso.tech)
+turso db create titiket
+turso db show titiket --url
+turso db tokens create titiket
+
+# 2. Isi di file .env:
+#    TURSO_DATABASE_URL=libsql://<nama-db>-<org>.turso.io
+#    TURSO_AUTH_TOKEN=<token-jwt-turso>
+#    # Opsional untuk VPS single-node (baca lokal + sinkron cloud):
+#    # TURSO_EMBEDDED_REPLICA=1
+
+# 3. Inisialisasi skema & verifikasi koneksi (dan opsional migrasi data lokal)
+python scripts/turso_setup.py init
+python scripts/turso_setup.py check
+python scripts/turso_setup.py migrate-local --source instance/titiket.db
+```
+
+Endpoint `GET /healthz` menampilkan status koneksi database aktif (`sqlite`, `turso-http`, atau `turso-replica`) beserta latensinya tanpa membocorkan token.
+
 ## Menguji
 
 ```bash
